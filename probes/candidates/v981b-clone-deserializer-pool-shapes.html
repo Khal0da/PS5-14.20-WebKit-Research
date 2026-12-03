@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V981B structuredClone identity-pool/edge-shape canary (A, Relapse class - no PoC)</title>
+</head><body>
+<pre id="out">V981B (A, SA) - structuredClone/CloneDeserializer identity-pool edge-shape canary (Relapse "object pool mismatch" *class*, NO specific PoC/trigger). Exercises pool-sensitive graph shapes (backrefs in varied positions, Map/Set, holes/sparse, boxed/typed, shared buffers/views, deep+shared) and verifies identity/value invariants. 14.20 general invariants held in V979A/V980A-S1; this probes broader type/shape combos. Step-beaconed liveness (*-PRE no result = crash/anomaly). SAFE.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V981B-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+  window.onerror=function(m,s,l){ bks('ERR','onerror:'+String(m)+'@'+l); };
+  var passed=0, failed=0;
+  function T(name, fn){
+    bks('T-PRE', name);
+    try{ var r=fn(); if(r && r.then){ r.then(function(){ passed++; bks('T-OK',name); next(); }, function(e){ failed++; bks('T-FAIL',name+' '+err(e)); next(); }); return 'async'; }
+      if(r===false) throw new Error('returned false'); passed++; bks('T-OK', name);
+    }catch(e){ failed++; bks('T-FAIL', name+' '+err(e)); }
+  }
+  var tests=[], ti=0;
+  function next(){ ti++; if(ti>=tests.length){ bks('SUMMARY','passed='+passed+' failed='+failed+'/'+tests.length); done('complete '+passed+'/'+(passed+failed)); return; } try{ var rv=tests[ti](); if(rv!=='async') next(); }catch(e){ bks('STEP-ERR',err(e)); next(); } }
+  function add(name,fn){ tests.push(function(){ return T(name,fn); }); }
+
+  bks('S0-PRE','gates');
+  bks('S0-OK','SC='+(typeof structuredClone)+' Map='+!!self.Map+' Set='+!!self.Set+' AB='+!!self.ArrayBuffer+' TA='+!!self.Uint8Array);
+
+  add('array-backref-order', function(){
+    var shared={v:1}; var a=[shared,{x:2},shared,[shared]]; var c=structuredClone(a);
+    if(c[0]!==c[2] || c[0]!==c[3][0]) throw Error('alias'); if(c[0]===shared) throw Error('orig'); if(c[1].x!==2) throw Error('val'); return true;
+  });
+  add('object-graph-diamond', function(){
+    var root={}; var a={r:root,n:1}; var b={r:root,n:2}; root.a=a; root.b=b; root.self=root;
+    var c=structuredClone(root); if(c.a.r!==c || c.b.r!==c) throw Error('root'); if(c.self!==c) throw Error('self'); if(c.a===a) throw Error('orig'); return true;
+  });
+  add('sparse-array-holes+refs', function(){
+    var o={z:9}; var a=[]; a[0]=o; a[2]=o; a[5]=7; // holes at 1,3,4
+    var c=structuredClone(a); if(c[0]!==c[2]) throw Error('alias'); if(1 in c || 3 in c) throw Error('hole-filled'); if(c[5]!==7) throw Error('val'); return true;
+  });
+  add('Map+Set-shared-refs', function(){
+    if(!self.Map||!self.Set) return true;
+    var s={k:1}; var m=new Map(); m.set('a',s); m.set(s,s); var set=new Set(); set.add(s); set.add({p:s});
+    var root={m:m,set:set,s:s}; var c=structuredClone(root);
+    if(c.m.get('a')!==c.s) throw Error('map-val'); if(!c.set.has(c.s)) throw Error('set-has-shared');
+    var arr=Array.from(c.set); var found=false; for(var i=0;i<arr.length;i++){ if(arr[i]&&arr[i].p===c.s) found=true; } if(!found) throw Error('set-nested'); return true;
+  });
+  add('typedarray-views-shared-ABref-in-graph', function(){
+    var ab=new ArrayBuffer(16); var u=new Uint8Array(ab); u[0]=42; u[15]=7;
+    var root={a:ab,b:u,c:ab}; var c=structuredClone(root);
+    if(c.a!==c.c) throw Error('ab-alias'); if(!(c.b instanceof Uint8Array)) throw Error('type'); if(c.b[0]!==42||c.b[15]!==7) throw Error('val');
+    // view cloned with its buffer semantics - c.b.buffer should equal c.a in clone graph? spec: each becomes distinct unless shared via structure; c.b's buffer is cloned
+    if(c.b.buffer!==c.a) { /* acceptable depending on impl; note but don't hard fail */ bks('T-NOTE','view.buffer!==graph.ab (impl-specific)'); }
+    return true;
+  });
+  add('boxed-primitives+specials', function(){
+    var d=new Date(1234567890); var r=/ab/g; var root=[new Boolean(true), new Number(7), new String('x'), d, r];
+    var c=structuredClone(root);
+    if(c[0].valueOf()!==true||c[1].valueOf()!==7||c[2].valueOf()!=='x') throw Error('boxed'); if(c[3].getTime()!==1234567890) throw Error('date');
+    if(c[4].source!=='ab'||c[4].global!==true) throw Error('regexp'); return true;
+  });
+  add('deep-shared-refs', function(){
+    var leaf={v:99}; var cur=leaf; for(var i=0;i<80;i++) cur={n:i, child:cur, leaf:leaf};
+    var c=structuredClone(cur); var t=c, lastLeaf=null; while(t&&t.child){ lastLeaf=t.leaf; t=t.child; }
+    if(!lastLeaf||lastLeaf.v!==99) throw Error('leaf'); if(t!==lastLeaf) throw Error('bottom'); return true;
+  });
+  add('null-proto+index-props', function(){
+    var o=Object.create(null); o[0]='a'; o[1]='b'; o.x={s:1}; o.y=o.x;
+    var c=structuredClone(o); if(Object.getPrototypeOf(c)!==null) throw Error('proto'); if(c[0]!=='a') throw Error('idx'); if(c.x!==c.y) throw Error('alias'); return true;
+  });
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V981B-DONE')<0) done('timeout-safety '+passed+'/'+(passed+failed)); }catch(e){} }, 12000);
+  bks('S1-PRE','tests='+tests.length);
+  next();
+})();
+</script></body></html>

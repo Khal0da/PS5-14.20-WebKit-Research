@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>V993 Debug2</title></head><body>
+<h1>V993 Debug2</h1>
+<div id="out">Loading...</div>
+<script>
+function bk(tag, body) {
+  try {
+    fetch('/beacon/' + tag + '?d=' + encodeURIComponent(body) + '&t=' + Date.now() + '&s=1&run=debug993b', {mode:'no-cors'});
+  } catch(e) {
+    document.getElementById('out').textContent += ' fetch err: ' + e;
+  }
+  // Also try Image
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + tag + '?d=' + encodeURIComponent(body) + '&t=' + Date.now() + '&s=1&run=debug993b';
+  } catch(e2) {}
+}
+
+bk('BOOT', 'debug993b|page-loaded');
+document.getElementById('out').textContent = 'Beacons sent';
+
+setTimeout(function() {
+  bk('TICK', 'debug993b|tick-2s');
+  document.getElementById('out').textContent += ' tick sent';
+}, 2000);
+</script>
+</body></html>

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V954A tee-sibling safe liveness (A)</title>
+</head><body>
+<pre id="out">V954A - InternalReadableStream::tee sibling / JSCell::toX safe liveness (A-track, separate from B).
+Runs SAFE variants 0-4 only (no crash-oracle 5-7): control, over-yield, wrong-shape tee, fetch-twin wrong-shape, toX battery.</pre>
+<script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out");
+  function say(s) { try { out.textContent += s + "\n"; } catch (e) {} }
+  var run = "r" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  function beacon(stage, body) {
+    try {
+      var x = new XMLHttpRequest();
+      x.open("POST", "/beacon/V954A-" + stage + "/" + run, false);
+      x.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
+      x.send(body || "");
+    } catch (e) {}
+  }
+  say("run=" + run); say("UA=" + navigator.userAgent);
+  beacon("L", "loaded; ua=" + navigator.userAgent);
+  if (typeof ReadableStream === "undefined") { beacon("U", "ReadableStream undefined"); say("UNSUPPORTED"); return; }
+  var haveFetch = (typeof Response !== "undefined");
+  var origIter = Array.prototype[Symbol.iterator];
+  function errStr(e) { return (e && e.name) ? (e.name + "|" + String(e.message || "").slice(0, 120)) : String(e); }
+  function poisonIter(plan) {
+    return function () {
+      var arr = this, i = 0;
+      return { next: function () {
+        if (i >= plan.length) return { done: true };
+        var val = (i < plan.length) ? plan[i] : arr[i]; i++;
+        return { value: val, done: false };
+      }};
+    };
+  }
+  function runVariant(n, desc, plan, trigger, expected, expectThrow) {
+    beacon("A" + n, "start " + n + " (" + desc + ")");
+    say("v" + n + " " + desc);
+    var threw = null, signal = "none";
+    try {
+      if (plan !== null) Array.prototype[Symbol.iterator] = poisonIter(plan);
+      try { signal = trigger(); } catch (e) { threw = errStr(e); }
+    } catch (e3) { threw = threw || errStr(e3); }
+    finally { Array.prototype[Symbol.iterator] = origIter; }
+    var expectedThrow = expected || "TypeError";
+    if (threw && threw.indexOf(expectedThrow) === 0) {
+      beacon("E" + n, "expected-throw:" + threw); say("v" + n + " EXPECTED-THROW " + threw); return true;
+    }
+    var buglive = ((expectThrow !== false) && threw === null) ? "true" : "false";
+    beacon("B" + n, "survived; threw=" + (threw || "none") + "; signal=" + signal + "; BUGLIVE=" + buglive);
+    say("v" + n + " SURVIVED threw=" + (threw || "none") + " signal=" + signal + " BUGLIVE=" + buglive);
+    return true;
+  }
+  function cleanTee() { var s = new ReadableStream({ start: function (c) {} }); var pair = s.tee(); return "branches=" + pair.length; }
+  function tee() { var s = new ReadableStream({ start: function (c) {} }); var pair = s.tee(); return "branches=" + pair.length; }
+  function fetchTee() { var s = new ReadableStream({ start: function (c) {} }); var r = new Response(s); var r2 = r.clone(); return "cloneOk=true"; }
+  function toXBattery() {
+    var cases = [
+      ["4a", { valueOf: function () { return {}; }, toString: function () { return {}; } }],
+      ["4b", { [Symbol.toPrimitive]: function () { return {}; } }],
+      ["4c", { toString: function () { return Symbol("x"); } }]
+    ];
+    for (var i = 0; i < cases.length; i++) {
+      (function (label, weird) {
+        try { new ReadableStream({ type: weird, start: function (c) {} }); beacon("B" + label, "survived; threw=none; BUGLIVE=true"); }
+        catch (e) { beacon("E" + label, "expected-throw:" + errStr(e)); say("toX " + label + " EXPECTED-THROW " + errStr(e)); }
+      })(cases[i][0], cases[i][1]);
+    }
+    try {
+      var p = Proxy.revocable({ toString: function () { return "x"; } }, {}); p.revoke();
+      try { new ReadableStream({ type: p.proxy, start: function (c) {} }); beacon("B4d","survived; threw=none; BUGLIVE=true"); }
+      catch (e) { beacon("E4d","expected-throw:" + errStr(e)); }
+    } catch (e) {}
+    try { new ReadableStream({ type: Symbol("t"), start: function (c) {} }); beacon("B4e","survived; threw=none; BUGLIVE=true"); }
+    catch (e) { beacon("E4e","expected-throw:" + errStr(e)); }
+    return "battery-done";
+  }
+  var stages = [
+    [0, "control clean tee (SAFE)", null, cleanTee, "TypeError", false],
+    [1, "tee over-yield 3 values (SAFE)", [{}, {}, {}], tee, "TypeError"],
+    [2, "tee wrong-shape 2 plain objects (SAFE)", [{ fake: 1 }, { fake: 2 }], tee, "TypeError"],
+    [3, "fetch-twin wrong-shape Response.clone (SAFE)", [{ fake: 1 }, { fake: 2 }], fetchTee, "TypeError"],
+    [4, "toX coercion battery (SAFE)", null, toXBattery, "TypeError"]
+  ];
+  for (var i = 0; i < stages.length; i++) {
+    if (stages[i][0] === 3 && !haveFetch) { beacon("U2","Response undefined; v3 skipped"); continue; }
+    runVariant(stages[i][0], stages[i][1], stages[i][2], stages[i][3], stages[i][4], stages[i][5]);
+  }
+  beacon("DONE", "safe-variants-complete");
+  say("done. B2/B3 BUGLIVE=true=sibling LIVE; E2/E3=guard.");
+})();
+</script></body></html>

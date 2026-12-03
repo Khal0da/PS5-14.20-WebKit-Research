@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V966A WAAPI/CSSOM/Observers lifecycle canary (A)</title>
+<style>
+  #box { width:40px; height:40px; background:#58a6ff; }
+  @keyframes kf { from { transform: translateX(0); opacity:1; } to { transform: translateX(30px); opacity:0.5; } }
+</style>
+</head><body>
+<pre id="out">V966A - Web Animations API (Element.animate/getAnimations/cancel/commitStyles/persist/finish), CSSOM insertRule/adoptedStyleSheets, ResizeObserver/IntersectionObserver/MutationObserver lifecycle canary. Exploratory 2.42-era. Step-beaconed; *-PRE without result = crash.</pre>
+<div id="host"><div id="box"></div></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host'), box=document.getElementById('box');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V966A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; animate='+!!(box&&box.animate)+' RO='+('ResizeObserver' in self)+' IO='+('IntersectionObserver' in self)+' MO='+('MutationObserver' in self));
+
+  /* S1: Element.animate basic + getAnimations + cancel/finish/remove */
+  bks('S1-PRE','WAAPI animate/getAnimations/cancel');
+  try{
+    if(!box || !box.animate){ bks('S1-SKIP','no Element.animate'); }
+    else {
+      var a1=box.animate([{transform:'translateX(0px)'},{transform:'translateX(20px)'}], {duration:500, iterations:2});
+      var a2=box.animate([{opacity:1},{opacity:0.2}], {duration:300});
+      var n = box.getAnimations ? box.getAnimations().length : -1;
+      try{ a1.pause(); a1.currentTime=100; }catch(e){}
+      try{ a2.cancel(); }catch(e){}
+      try{ a1.commitStyles && a1.commitStyles(); }catch(e){}
+      try{ a1.finish(); }catch(e){}
+      try{ a1.cancel(); }catch(e){}
+      var n2 = box.getAnimations ? box.getAnimations().length : -1;
+      bks('S1-OK','anims='+n+' after='+n2+' state='+(a1.playState||'?'));
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: remove element with running animation + getAnimations on detached */
+  bks('S2-PRE','remove animated element');
+  try{
+    var d=document.createElement('div'); d.style.width='10px'; d.style.height='10px'; host.appendChild(d);
+    var ad=null;
+    if(d.animate) ad=d.animate([{marginLeft:'0px'},{marginLeft:'10px'}], {duration:1000, iterations:Infinity});
+    host.removeChild(d);
+    var g = d.getAnimations ? d.getAnimations().length : -1;
+    try{ if(ad) ad.cancel(); }catch(e){}
+    bks('S2-OK','detachedAnims='+g);
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: CSSOM insertRule/deleteRule */
+  bks('S3-PRE','CSSStyleSheet insertRule/deleteRule');
+  try{
+    var st=document.createElement('style'); document.head.appendChild(st);
+    var sh=st.sheet;
+    var i1=sh.insertRule('.v966 { color: red; }', sh.cssRules.length);
+    var i2=sh.insertRule('.v966b { transform: translateX(1px); }', 0);
+    sh.deleteRule(0);
+    bks('S3-OK','rules='+sh.cssRules.length+' i1='+i1);
+    try{ st.remove(); }catch(e){}
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: adoptedStyleSheets (if available) */
+  bks('S4-PRE','adoptedStyleSheets');
+  try{
+    if(!('adoptedStyleSheets' in document) || typeof CSSStyleSheet==='undefined'){ bks('S4-SKIP','no adoptedStyleSheets'); }
+    else {
+      var ss=new CSSStyleSheet();
+      var p = ss.replaceSync ? (ss.replaceSync('.v966c{color:blue}'), 'sync') : (ss.replace ? 'async' : 'none');
+      if(p==='sync'){ document.adoptedStyleSheets=[ss]; document.adoptedStyleSheets=[]; bks('S4-OK','sync'); }
+      else if(ss.replace){ ss.replace('.v966c{color:blue}').then(function(){ try{ document.adoptedStyleSheets=[ss]; document.adoptedStyleSheets=[]; bks('S4-OK','async'); finishObs(); }catch(e){ bks('S4-THROW',err(e)); finishObs(); } }, function(e){ bks('S4-THROW',err(e)); finishObs(); }); return; }
+      else bks('S4-SKIP','no replace');
+    }
+  }catch(e){ bks('S4-THROW',err(e)); }
+  finishObs();
+
+  function finishObs(){
+    /* S5: MutationObserver + DOM mutations */
+    bks('S5-PRE','MutationObserver observe/disconnect/mutate');
+    try{
+      if(!('MutationObserver' in self)){ bks('S5-SKIP','no MO'); }
+      else {
+        var tgt=document.createElement('div'); host.appendChild(tgt);
+        var mo=new MutationObserver(function(recs){ try{ if(tgt.parentNode && recs.length) tgt.appendChild(document.createTextNode('x')); }catch(e){} });
+        mo.observe(tgt,{childList:true,subtree:true,attributes:true});
+        tgt.setAttribute('data-x','1'); tgt.appendChild(document.createElement('span'));
+        mo.disconnect();
+        tgt.appendChild(document.createElement('b'));
+        bks('S5-OK','recs async pending; disconnected');
+        if(tgt.parentNode) tgt.remove();
+      }
+    }catch(e){ bks('S5-THROW',err(e)); }
+
+    /* S6: ResizeObserver / IntersectionObserver lifecycle */
+    bks('S6-PRE','ResizeObserver/IntersectionObserver observe+unobserve+disconnect');
+    try{
+      var t2=document.createElement('div'); t2.style.cssText='width:20px;height:20px;background:#333'; host.appendChild(t2);
+      var roOk='skip', ioOk='skip';
+      if('ResizeObserver' in self){ var ro=new ResizeObserver(function(){}); ro.observe(t2); ro.unobserve(t2); ro.disconnect(); roOk='ok'; }
+      if('IntersectionObserver' in self){ var io=new IntersectionObserver(function(){}); io.observe(t2); io.unobserve(t2); io.disconnect(); ioOk='ok'; }
+      if(t2.parentNode) t2.remove();
+      bks('S6-OK','RO='+roOk+' IO='+ioOk);
+    }catch(e){ bks('S6-THROW',err(e)); }
+
+    bks('DONE','complete');
+  }
+})();
+</script></body></html>

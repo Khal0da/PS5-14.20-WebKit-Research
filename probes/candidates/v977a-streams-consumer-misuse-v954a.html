@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V977A Streams consumer misuse (V954A-adjacent): pipeTo/pipeThrough/Response-body odd args (A)</title>
+</head><body>
+<pre id="out">V977A - V954A-adjacent deepening: pass odd/cross-realm/proxy/getter shapes into Streams *consumer* APIs (pipeTo, pipeThrough, Response/Request body, constructor controller edges). Goal: find C++/binding path with weaker brand/type checks than tested builtins. Step-beaconed (*-PRE no result = crash). Liveness/anomaly oracle only.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V977A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+
+  bks('S0-PRE','gates+xrealm');
+  var has={RS:!!self.ReadableStream, WS:!!self.WritableStream, TS:!!self.TransformStream, Resp:!!self.Response, Req:!!self.Request};
+  var xw=null;
+  try{ var ifr=document.createElement('iframe'); ifr.style.display='none'; ifr.src='about:blank'; document.body.appendChild(ifr); xw=ifr.contentWindow; }catch(e){}
+  bks('S0-OK','RS='+has.RS+' WS='+has.WS+' TS='+has.TS+' Resp='+has.Resp+' Req='+has.Req+' xr='+!!(xw&&xw.ReadableStream));
+
+  function realRS(vals){ vals=vals||[1]; return new ReadableStream({start:function(c){ for(var i=0;i<vals.length;i++) c.enqueue(vals[i]); c.close(); }}); }
+  function realWS(sink){ return new WritableStream(sink||{write:function(){}}); }
+
+  var n=0;
+  function next(){ n++; try{ step(n); }catch(e){ bks('STEP-ERR','n='+n+' '+err(e)); done('step-err'); } }
+  function step(k){
+    if(k===1) return s1();
+    if(k===2) return s2();
+    if(k===3) return s3();
+    if(k===4) return s4();
+    if(k===5) return s5();
+    done('complete');
+  }
+
+  /* S1: pipeTo/pipeThrough with odd dest/transform shapes */
+  function s1(){
+    bks('S1-PRE','pipeTo/pipeThrough odd shapes');
+    if(!has.RS){ bks('S1-SKIP','no RS'); next(); return; }
+    var odd=[];
+    odd.push(['plain', {}]);
+    var getR={}; Object.defineProperty(getR,'getReader',{get:function(){ return function(){ throw new Error('boom'); }; }}); odd.push(['getReader-getter', getR]);
+    var fakeStream={ getReader:function(){ return {read:function(){ return Promise.resolve({done:true}); }, releaseLock:function(){}, cancel:function(){ return Promise.resolve(); }}; }, locked:false, cancel:function(){return Promise.resolve();} }; odd.push(['duck-RS', fakeStream]);
+    var pxy=new Proxy({},{get:function(t,k){ if(k==='getWriter') return function(){ return {ready:Promise.resolve(), write:function(){return Promise.resolve();}, close:function(){return Promise.resolve();}, releaseLock:function(){}}; }; return t[k]; }}); odd.push(['proxy-WS', pxy]);
+    if(xw && xw.Object){ try{ odd.push(['xr-plain', xw.eval('({a:1})')]); }catch(e){} }
+    var i=0;
+    function run(){
+      if(i>=odd.length){ bks('S1-OK','cases='+odd.length); next(); return; }
+      var c=odd[i++], name=c[0], obj=c[1];
+      // pipeTo dest
+      try{
+        bks('S1-PT',name);
+        var rs=realRS([1]); var p=rs.pipeTo(obj);
+        Promise.resolve(p).then(function(){ bks('S1-PT-RES',name+' fulfilled'); run(); }, function(e){ bks('S1-PT-REJ',name+' '+err(e)); run(); });
+        return;
+      }catch(e){ bks('S1-PT-THROW',name+' '+err(e)); }
+      // pipeThrough odd transform
+      try{
+        bks('S1-PTH',name);
+        var rs2=realRS([2]); rs2.pipeThrough(obj);
+        bks('S1-PTH-RES',name+' no-throw'); run(); return;
+      }catch(e){ bks('S1-PTH-THROW',name+' '+err(e)); }
+      run();
+    }
+    run();
+  }
+
+  /* S2: Response/Request body wrapping odd values */
+  function s2(){
+    bks('S2-PRE','Response/Request body odd values');
+    var cases=[];
+    cases.push(['string','ok']);
+    if(has.RS) cases.push(['realRS','stream']);
+    cases.push(['plain-obj', {x:1}]);
+    cases.push(['null', null]);
+    if(xw && xw.ReadableStream){ try{ cases.push(['xr-RS', new xw.ReadableStream({start:function(c){c.close();}})]); }catch(e){} }
+    var i=0;
+    function run(){
+      if(i>=cases.length){ bks('S2-OK','cases='+cases.length); next(); return; }
+      var c=cases[i++], name=c[0], kind=c[1];
+      try{
+        bks('S2-CASE',name);
+        var body;
+        if(kind==='ok') body='abc';
+        else if(kind==='stream') body=realRS(['x']);
+        else if(kind===null) body=null;
+        else body=kind; // the object itself
+        if(has.Resp){ try{ var r=new Response(body); bks('S2-RESP',name+' ok type='+r.type); }catch(e){ bks('S2-RESP',name+' '+err(e)); } }
+        if(has.Req){ try{ var rq=new Request('https://example.invalid/', {method:'POST', body:body}); bks('S2-REQ',name+' ok'); }catch(e){ bks('S2-REQ',name+' '+err(e)); } }
+      }catch(e){ bks('S2-THROW',name+' '+err(e)); }
+      run();
+    }
+    run();
+  }
+
+  /* S3: tee branches into pipe consumers + lock/cancel interleave */
+  function s3(){
+    bks('S3-PRE','tee branches -> pipeTo/pipeThrough + interleave');
+    if(!has.RS || !has.TS){ bks('S3-SKIP','missing'); next(); return; }
+    try{
+      var rs=realRS([1,2,3]);
+      var t=rs.tee();
+      var ts=new TransformStream();
+      bks('S3-TEE','ok');
+      // pipe branch 0 through TS
+      try{
+        var outS=t[0].pipeThrough(ts);
+        var rdr=outS.getReader();
+        rdr.read().then(function(r){ bks('S3-PT-READ','done='+r.done+' v='+r.value); try{rdr.cancel();}catch(e){} try{t[1].cancel();}catch(e){} next(); }, function(e){ bks('S3-PT-ERR',err(e)); try{t[1].cancel();}catch(e2){} next(); });
+        return;
+      }catch(e){ bks('S3-PT-THROW',err(e)); }
+    }catch(e){ bks('S3-THROW',err(e)); }
+    next();
+  }
+
+  /* S4: ReadableStream controller pull/cancel/close edge robustness */
+  function s4(){
+    bks('S4-PRE','controller pull/cancel/close edges');
+    if(!has.RS){ bks('S4-SKIP','no RS'); next(); return; }
+    var cases=[];
+    cases.push(['cancel-throws', function(){ return new ReadableStream({start:function(c){c.enqueue(1);}, cancel:function(){ throw new Error('cx'); }}); }]);
+    cases.push(['pull-enqueue-after-close-ish', function(){ var closed=false; return new ReadableStream({pull:function(c){ if(!closed){ try{c.close();}catch(e){} closed=true; } try{c.enqueue(9);}catch(e){} }}); }]);
+    cases.push(['double-close', function(){ return new ReadableStream({start:function(c){ c.close(); try{c.close();}catch(e){} }}); }]);
+    var i=0;
+    function run(){
+      if(i>=cases.length){ bks('S4-OK','cases='+cases.length); next(); return; }
+      var c=cases[i++], name=c[0], mk=c[1];
+      bks('S4-CASE',name);
+      try{
+        var rs=mk(); var rdr=rs.getReader();
+        rdr.read().then(function(r){ bks('S4-READ',name+' done='+r.done); try{rdr.cancel().catch(function(){});}catch(e){} try{rdr.releaseLock();}catch(e){} run(); }, function(e){ bks('S4-READ-ERR',name+' '+err(e)); run(); });
+      }catch(e){ bks('S4-THROW',name+' '+err(e)); run(); }
+    }
+    run();
+  }
+
+  /* S5: pipeTo with real RS dest from tee of Response.body (consumer chaining) */
+  function s5(){
+    bks('S5-PRE','Response.body tee -> pipeTo WritableStream chain');
+    try{
+      if(!has.Resp || !has.WS){ bks('S5-SKIP','missing'); next(); return; }
+      var resp=new Response('chain-data');
+      var t=resp.body.tee();
+      var got=[];
+      var ws=realWS({write:function(v){ try{ got.push(v&&v.length?v.length:'?'); }catch(e){ got.push('?'); } }});
+      t[0].pipeTo(ws).then(function(){ bks('S5-OK','got='+got.join(',')); try{t[1].cancel();}catch(e){} next(); }, function(e){ bks('S5-ERR',err(e)); try{t[1].cancel();}catch(e2){} next(); });
+      return;
+    }catch(e){ bks('S5-THROW',err(e)); }
+    next();
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V977A-DONE')<0) done('timeout-safety'); }catch(e){} }, 10000);
+  next();
+})();
+</script></body></html>

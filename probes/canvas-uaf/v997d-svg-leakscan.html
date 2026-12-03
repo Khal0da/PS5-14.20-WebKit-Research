@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v997d-svg-leakscan</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '997d');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg; LOG.push(line);
+  try { var im = new Image(); im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN); } catch(e) {}
+}
+function flush(){ var pre=document.getElementById('out'); if(pre) pre.textContent=LOG.join("\n"); document.title="done:"+LOG.length; bk("DONE","lines="+LOG.length); }
+function scanBytes(u8, limit){
+  limit = limit || u8.length; var max=Math.min(limit,u8.length); var nonZero=0, firstNZ=-1, samples=[];
+  for (var i=0;i<max;i++){ if(u8[i]!==0){ nonZero++; if(firstNZ<0) firstNZ=i; if(samples.length<12) samples.push(i+":"+u8[i]); } }
+  var ptrLike=0; var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  for (var off=0; off+8<=max; off+=8){ try{ var lo=dv.getUint32(off,true), hi=dv.getUint32(off+4,true); if(hi>=0&&hi<=0xffff){ var v=hi*0x100000000+lo; if(v>=0x100000000&&v<0x900000000) ptrLike++; } }catch(e){} }
+  return {len:u8.length, scanned:max, nonZero:nonZero, firstNZ:firstNZ, ptrLike:ptrLike, samples:samples};
+}
+function logTest(name,obj){ bk('TEST', name+'|'+JSON.stringify(obj)); }
+function loadImageFromSvgString(svg){ return new Promise(function(res,rej){
+  try{
+    var blob = new Blob([svg], {type:'image/svg+xml'});
+    var url = URL.createObjectURL(blob);
+    var img = new Image();
+    img.onload = function(){ try{URL.revokeObjectURL(url);}catch(e){} res(img); };
+    img.onerror = function(e){ try{URL.revokeObjectURL(url);}catch(e){} rej('img-error'); };
+    img.src = url;
+  }catch(e){ rej(String(e)); }
+}); }
+
+async function drawAndScanImage(img, w, h){
+  var c=document.createElement('canvas'); c.width=w; c.height=h; var ctx=c.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+  try { ctx.drawImage(img,0,0,w,h); } catch(e){ return {err:'draw:'+String(e)}; }
+  try { var id=ctx.getImageData(0,0,w,h); return scanBytes(id.data, Math.min(id.data.length, 300000)); }
+  catch(e){ return {err:'get:'+String(e), tainted:true}; }
+}
+
+async function run(){
+  bk('BOOT','v997d svg leakscan run='+RUN);
+  var caps={canvas2d:false, blob:(typeof Blob!=='undefined'), imageBitmap:(typeof createImageBitmap!=='undefined')};
+  try{ caps.canvas2d=!!document.createElement('canvas').getContext('2d'); }catch(e){}
+  bk('CAPS', JSON.stringify(caps));
+
+  var svgSimple = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="transparent"/><rect x="4" y="4" width="8" height="8" fill="rgb(10,20,30)"/></svg>';
+  try {
+    var img = await loadImageFromSvgString(svgSimple);
+    logTest('svg_simple_draw', await drawAndScanImage(img,64,64));
+    if (caps.imageBitmap){
+      try { var bmp=await createImageBitmap(img); var c=document.createElement('canvas'); c.width=64;c.height=64; var ctx=c.getContext('2d'); ctx.drawImage(bmp,0,0); var s=scanBytes(ctx.getImageData(0,0,64,64).data); try{bmp.close();}catch(e){} logTest('svg_simple_bitmap', s); }
+      catch(e){ bk('TEST_ERR','svg_simple_bitmap|'+String(e)); }
+    }
+  } catch(e){ bk('TEST_ERR','svg_simple|'+String(e)); }
+
+  var svgFilter = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><filter id="f"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="1" result="t"/><feColorMatrix in="t" type="saturate" values="0"/></filter></defs><rect width="64" height="64" filter="url(#f)"/></svg>';
+  try {
+    var img2 = await loadImageFromSvgString(svgFilter);
+    logTest('svg_turbulence_draw', await drawAndScanImage(img2,64,64));
+  } catch(e){ bk('TEST_ERR','svg_turbulence|'+String(e)); }
+
+  var svgGrad = '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/></svg>';
+  try {
+    var img3 = await loadImageFromSvgString(svgGrad);
+    logTest('svg_gradient_draw', await drawAndScanImage(img3,128,128));
+  } catch(e){ bk('TEST_ERR','svg_gradient|'+String(e)); }
+
+  var svgMask = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><mask id="m"><rect width="64" height="64" fill="white"/><circle cx="32" cy="32" r="10" fill="black"/></mask></defs><rect width="64" height="64" fill="rgb(1,2,3)" mask="url(#m)"/></svg>';
+  try {
+    var img4 = await loadImageFromSvgString(svgMask);
+    logTest('svg_mask_draw', await drawAndScanImage(img4,64,64));
+  } catch(e){ bk('TEST_ERR','svg_mask|'+String(e)); }
+
+  // foreignObject is often tainting, but try and report
+  var svgFO = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><foreignObject width="64" height="64"><div xmlns="http://www.w3.org/1999/xhtml" style="width:64px;height:64px;background:rgb(4,5,6);color:#fff">x</div></foreignObject></svg>';
+  try {
+    var img5 = await loadImageFromSvgString(svgFO);
+    logTest('svg_foreignobject_draw', await drawAndScanImage(img5,64,64));
+  } catch(e){ bk('TEST_ERR','svg_foreignobject|'+String(e)); }
+
+  bk('SUMMARY','done');
+  bk('VERDICT','LEAKSCAN_COMPLETE');
+  flush();
+}
+
+run().catch(function(e){ bk('FATAL', String(e)); flush(); });
+</script>
+</body></html>

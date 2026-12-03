@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v995e-sharedset</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '995e');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+
+// TTF صغير جداً (1 glyph) كـ data: URI — للاختبار فقط
+var TINY_TTF = "data:font/ttf;base64,AAABAAEAAAAAAAEAAAAAAAEAAAEAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+var workerSrc = [
+  "var TINY_TTF = " + JSON.stringify(TINY_TTF) + ";",
+  "var r = { scope:'worker', phase:'start' };",
+  "try {",
+  "  r.fontsSizeBefore = self.fonts.size;",
+  "  r.hasAdd = (typeof self.fonts.add === 'function');",
+  "  if (r.hasAdd) {",
+  "    var f = new FontFace('workerProbe', 'url(' + TINY_TTF + ')');",
+  "    self.fonts.add(f);",
+  "    r.fontsSizeAfterAdd = self.fonts.size;",
+  "    r.faceStatus = f.status;",
+  "    r.faceLoaded = false;",
+  "    f.load().then(function(){",
+  "      r.faceLoaded = true;",
+  "      r.faceStatusAfterLoad = f.status;",
+  "      r.fontsSizeAfterLoad = self.fonts.size;",
+  "      self.postMessage(r);",
+  "    }, function(e){",
+  "      r.loadError = String(e);",
+  "      r.faceStatusAfterLoad = f.status;",
+  "      r.fontsSizeAfterLoad = self.fonts.size;",
+  "      self.postMessage(r);",
+  "    });",
+  "    // safety",
+  "    setTimeout(function(){ if (!r.faceLoaded && !r.loadError) { r.timeout = true; r.fontsSizeAfterLoad = self.fonts.size; self.postMessage(r); } }, 2500);",
+  "  } else {",
+  "    self.postMessage(r);",
+  "  }",
+  "} catch(e) { r.err = String(e); self.postMessage(r); }"
+].join("\n");
+
+function runSharedCheck(cb){
+  if (typeof Worker === "undefined") { bk("WORKER_CAP","undefined"); cb(); return; }
+
+  var mainBefore = document.fonts.size;
+  bk("MAIN_BEFORE", "size=" + mainBefore);
+
+  var blob, url, w, done = false;
+  function finish(tag, msg){
+    if (done) return; done = true;
+    bk(tag, msg);
+
+    // بعد انتهاء worker: افحص main thread
+    var mainAfter = document.fonts.size;
+    bk("MAIN_AFTER", "size=" + mainAfter);
+    bk("SHARED_SET", (mainAfter > mainBefore ? "YES (worker add visible in main)" : "NO (separate FontFaceSet)"));
+
+    // افحص إن كان الخط المرسل من worker ظاهراً في main
+    var found = false;
+    try {
+      document.fonts.forEach(function(f){
+        if (f.family && String(f.family).indexOf("workerProbe") !== -1) found = true;
+      });
+    } catch(e) {}
+    bk("WORKER_FACE_IN_MAIN", String(found));
+
+    try { if (w) w.terminate(); } catch(e){}
+    try { if (url) URL.revokeObjectURL(url); } catch(e){}
+    cb();
+  }
+
+  try {
+    blob = new Blob([workerSrc], {type:"text/javascript"});
+    url = URL.createObjectURL(blob);
+    w = new Worker(url);
+    w.onmessage = function(e){ finish("WORKER_RESULT", JSON.stringify(e.data)); };
+    w.onerror = function(e){ finish("WORKER_ERROR", "msg=" + (e.message||"?") + " line=" + (e.lineno||"?")); };
+    setTimeout(function(){ finish("WORKER_TIMEOUT", "4s"); }, 4000);
+    w.postMessage("go");
+  } catch(err) {
+    finish("WORKER_THROW", String(err));
+  }
+}
+
+bk("BOOT", "v995e-sharedset start run=" + RUN);
+runSharedCheck(function(){
+  flush();
+});
+</script>
+</body></html>

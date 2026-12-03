@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V978A structuredClone/transfer/RAB/MessagePort/Worker edge canary (A)</title>
+</head><body>
+<pre id="out">V978A - Relapse-adjacent spirit (no specific PoC): structuredClone + transfer-list + RAB/resizable AB (present on 14.20) + MessagePort/Worker lifecycle edges. Goal: liveness/anomaly (throw class/behavior/crash) on reachable clone/transfer paths. Step-beaconed (*-PRE no result = crash). SAFE (no destructive ops).</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V978A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+
+  bks('S0-PRE','gates');
+  var has={SC:typeof structuredClone==='function', MC:!!self.MessageChannel, W:!!self.Worker,
+    RAB:false, GAB:false, ABt:false};
+  try{ var _r=new ArrayBuffer(8,{maxByteLength:16}); has.RAB=!!(_r&&_r.resizable); }catch(e){}
+  try{ var _g=new ArrayBuffer(16,{maxByteLength:32}); has.GAB=!!(_g&&_g.maxByteLength); }catch(e){}
+  try{ has.ABt=typeof ArrayBuffer.prototype.transfer==='function'; }catch(e){}
+  var xw=null; try{ var ifr=document.createElement('iframe'); ifr.style.display='none'; ifr.src='about:blank'; document.body.appendChild(ifr); xw=ifr.contentWindow; }catch(e){}
+  bks('S0-OK','SC='+has.SC+' MC='+has.MC+' W='+has.W+' RAB='+has.RAB+' AB.transfer='+has.ABt+' xr='+!!xw);
+
+  var n=0;
+  function next(){ n++; try{ step(n); }catch(e){ bks('STEP-ERR','n='+n+' '+err(e)); done('step-err'); } }
+  function step(k){
+    if(k===1) return s1();
+    if(k===2) return s2();
+    if(k===3) return s3();
+    if(k===4) return s4();
+    if(k===5) return s5();
+    done('complete');
+  }
+
+  /* S1: structuredClone transfer of resizable/growable AB (RAB) and fixed AB */
+  function s1(){
+    bks('S1-PRE','clone+transfer RAB/resizable AB');
+    if(!has.SC){ bks('S1-SKIP','no SC'); next(); return; }
+    var cases=[];
+    try{ var ab=new ArrayBuffer(16); (new Uint8Array(ab))[0]=7; cases.push(['fixedAB',ab,ab]); }catch(e){ bks('S1-MK','fixed '+err(e)); }
+    if(has.RAB){
+      try{ var rab=new ArrayBuffer(16,{maxByteLength:64}); (new Uint8Array(rab))[0]=9; cases.push(['RAB16-64',rab,rab]); }catch(e){ bks('S1-MK','RAB '+err(e)); }
+      try{ var rab2=new ArrayBuffer(8,{maxByteLength:8}); cases.push(['RAB-fixedMax',rab2,rab2]); }catch(e){ bks('S1-MK','RAB2 '+err(e)); }
+    }
+    var i=0;
+    function run(){
+      if(i>=cases.length){ bks('S1-OK','cases='+cases.length); next(); return; }
+      var c=cases[i++], name=c[0], val=c[1], tr=c[2];
+      bks('S1-CASE',name);
+      try{
+        var r=structuredClone(val,{transfer:[tr]});
+        var ok=(r&&r.byteLength!=null)?('bl='+r.byteLength+' det='+ (tr.byteLength===0?'y':'n') ):'?';
+        bks('S1-RES',name+' '+ok);
+      }catch(e){ bks('S1-THROW',name+' '+err(e)); }
+      run();
+    }
+    run();
+  }
+
+  /* S2: RAB resize interop with clone/typed views (no transfer), and bad transfer combos */
+  function s2(){
+    bks('S2-PRE','RAB resize + clone views / bad transfer combos');
+    if(!has.RAB){ bks('S2-SKIP','no RAB'); next(); return; }
+    try{
+      var rab=new ArrayBuffer(16,{maxByteLength:64});
+      var u=new Uint8Array(rab); u[0]=1; u[15]=2;
+      bks('S2-CASE','clone-view-of-RAB');
+      try{ var c=structuredClone(u); bks('S2-RES','view len='+c.length+' 0='+c[0]); }catch(e){ bks('S2-THROW','view '+err(e)); }
+      bks('S2-CASE','resize-then-clone');
+      try{ rab.resize(32); var c2=structuredClone(new Uint8Array(rab)); bks('S2-RES','after-resize len='+c2.length); }catch(e){ bks('S2-THROW','resize-clone '+err(e)); }
+      bks('S2-CASE','duplicate-transfer-same');
+      try{ var ab=new ArrayBuffer(8); structuredClone(ab,{transfer:[ab,ab]}); bks('S2-RES','dup no-throw'); }catch(e){ bks('S2-THROW','dup '+err(e)); }
+    }catch(e){ bks('S2-ERR',err(e)); }
+    bks('S2-OK','done');
+    next();
+  }
+
+  /* S3: MessagePort transfer edges (entanglement, reuse, cross-realm port) */
+  function s3(){
+    bks('S3-PRE','MessagePort transfer edges');
+    if(!has.MC || !has.SC){ bks('S3-SKIP','missing'); next(); return; }
+    try{
+      bks('S3-CASE','transfer-port');
+      var ch=new MessageChannel();
+      try{ var o=structuredClone({p:ch.port1},{transfer:[ch.port1]}); bks('S3-RES','port1 transferred hasP='+!!o.p); }catch(e){ bks('S3-THROW','port1 '+err(e)); }
+      bks('S3-CASE','both-ports');
+      var ch2=new MessageChannel();
+      try{ var o2=structuredClone([ch2.port1,ch2.port2],{transfer:[ch2.port1,ch2.port2]}); bks('S3-RES','both len='+o2.length); }catch(e){ bks('S3-THROW','both '+err(e)); }
+      bks('S3-CASE','post-transfer-use');
+      var ch3=new MessageChannel();
+      try{ structuredClone(ch3.port1,{transfer:[ch3.port1]}); ch3.port1.postMessage('x'); bks('S3-RES','post-after-transfer no-throw'); }catch(e){ bks('S3-THROW','post-after '+err(e)); }
+      if(xw && xw.MessageChannel){
+        bks('S3-CASE','xrealm-port-clone');
+        try{ var xch=new xw.MessageChannel(); var o3=structuredClone({p:xch.port1},{transfer:[xch.port1]}); bks('S3-RES','xrealm port ok'); }catch(e){ bks('S3-THROW','xrealm '+err(e)); }
+      }
+    }catch(e){ bks('S3-ERR',err(e)); }
+    bks('S3-OK','done');
+    next();
+  }
+
+  /* S4: Worker postMessage/transfer/terminate lifecycle (best-effort, with timeout) */
+  function s4(){
+    bks('S4-PRE','Worker transfer+terminate lifecycle');
+    if(!has.W || !has.SC){ bks('S4-SKIP','missing'); next(); return; }
+    var doneS=false;
+    function fin(m){ if(doneS) return; doneS=true; bks('S4-RES',m); next(); }
+    setTimeout(function(){ fin('timeout-fallback'); }, 4000);
+    try{
+      var src='self.onmessage=function(e){ try{ postMessage({ok:1, t:typeof e.data, bl:(e.data&&e.data.byteLength)||0}); }catch(x){ postMessage({ok:0,err:String(x)}); } };';
+      var blob=new Blob([src],{type:'application/javascript'});
+      var url=URL.createObjectURL(blob);
+      var w=new Worker(url);
+      w.onmessage=function(e){ try{ var d=e.data||{}; bks('S4-MSG','ok='+d.ok+' t='+d.t+' bl='+d.bl); }catch(e2){} try{ w.terminate(); }catch(e3){} try{URL.revokeObjectURL(url);}catch(e4){} fin('got-msg'); };
+      w.onerror=function(e){ try{ w.terminate(); }catch(e2){} try{URL.revokeObjectURL(url);}catch(e3){} fin('onerror '+(e&&e.message||'')); };
+      var ab=new ArrayBuffer(32); (new Uint8Array(ab))[0]=42;
+      try{ w.postMessage(ab,[ab]); bks('S4-POST','sent transfer det='+(ab.byteLength===0?'y':'n')); }catch(e){ fin('post-throw '+err(e)); return; }
+      // rapid second worker + terminate (lifecycle edge)
+      try{
+        var w2=new Worker(url);
+        w2.postMessage('hi');
+        w2.terminate();
+        bks('S4-LC','spawn+terminate ok');
+      }catch(e){ bks('S4-LC',''+err(e)); }
+    }catch(e){ fin('setup '+err(e)); }
+  }
+
+  /* S5: clone of exotic containers + detached-check behavior */
+  function s5(){
+    bks('S5-PRE','exotic clone + detached AB view behavior');
+    if(!has.SC){ bks('S5-SKIP','no SC'); next(); return; }
+    try{
+      var ab=new ArrayBuffer(16); var u=new Uint8Array(ab); u[0]=5;
+      var c1=structuredClone({u:u});
+      bks('S5-RES','nested view len='+c1.u.length+' 0='+c1.u[0]);
+      try{ structuredClone(ab,{transfer:[ab]}); var c2=structuredClone({u:u}); bks('S5-RES','clone-after-detach len='+c2.u.length); }catch(e){ bks('S5-THROW','after-detach '+err(e)); }
+      try{ var big=new Uint8Array(1024*16); for(var i=0;i<big.length;i+=4096) big[i]=i&255; var c3=structuredClone(big.buffer); bks('S5-RES','big bl='+c3.byteLength); }catch(e){ bks('S5-THROW','big '+err(e)); }
+    }catch(e){ bks('S5-ERR',err(e)); }
+    bks('S5-OK','done');
+    next();
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V978A-DONE')<0) done('timeout-safety'); }catch(e){} }, 12000);
+  next();
+})();
+</script></body></html>

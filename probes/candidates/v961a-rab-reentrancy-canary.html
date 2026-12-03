@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V961A Resizable ArrayBuffer reentrancy canary (A)</title>
+</head><body>
+<pre id="out">V961A - Resizable ArrayBuffer (RAB) / growable SAB-not-required coercion+reentrancy canary. Probes TypedArray/DataView/TextDecoder/Blob paths that may TOCTOU on length during valueOf/getter callbacks (single-thread reentrancy). Step-beaconed; crash = potential memory-safety issue. 14.20 constraints: RAB present, SAB absent.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V961A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; RAB='+ (typeof ArrayBuffer!=='undefined' && (function(){try{new ArrayBuffer(8,{maxByteLength:16});return true;}catch(e){return false;}})()));
+
+  /* S1: TypedArray.set from array-like whose getter shrinks RAB source/target */
+  bks('S1-PRE','TA.set with getter shrinking RAB');
+  try{
+    var rab=new ArrayBuffer(16,{maxByteLength:16});
+    var ta=new Uint8Array(rab);
+    for(var i=0;i<16;i++) ta[i]=i+1;
+    var evil={length:16};
+    var shrunk=0;
+    for(var j=0;j<16;j++) (function(k){ Object.defineProperty(evil,k,{get:function(){ if(!shrunk){ shrunk=1; try{rab.resize(4);}catch(e){} } return 0x41; },enumerable:true}); })(j);
+    try{ ta.set(evil); bks('S1-OK','set returned len='+ta.length+' shrunk='+shrunk); }catch(e){ bks('S1-THROW',err(e)+' shrunk='+shrunk); }
+  }catch(e){ bks('S1-OUTER',err(e)); }
+
+  /* S2: DataView get/set with index coercion resizing RAB */
+  bks('S2-PRE','DataView.setUint8 index valueOf resizes RAB');
+  try{
+    var rab2=new ArrayBuffer(16,{maxByteLength:16});
+    var dv=new DataView(rab2);
+    var idx={valueOf:function(){ try{rab2.resize(2);}catch(e){} return 8; }};
+    try{ dv.setUint8(idx, 0x7f); bks('S2-OK','setUint8 returned'); }catch(e){ bks('S2-THROW',err(e)); }
+    try{ dv.getUint8(idx); bks('S2-OK2','getUint8 returned'); }catch(e){ bks('S2-THROW2',err(e)); }
+  }catch(e){ bks('S2-OUTER',err(e)); }
+
+  /* S3: TypedArray.prototype.fill / copyWithin with end coercion resizing */
+  bks('S3-PRE','TA.fill end valueOf resizes RAB');
+  try{
+    var rab3=new ArrayBuffer(32,{maxByteLength:32});
+    var ta3=new Uint8Array(rab3); ta3.fill(9);
+    var end={valueOf:function(){ try{rab3.resize(4);}catch(e){} return 24; }};
+    try{ ta3.fill(1,0,end); bks('S3-OK','fill len='+ta3.length); }catch(e){ bks('S3-THROW',err(e)); }
+  }catch(e){ bks('S3-OUTER',err(e)); }
+
+  /* S4: TextDecoder.decode on RAB-backed view while resize via evil options? (decode takes buffer) */
+  bks('S4-PRE','TextDecoder.decode with RAB view');
+  try{
+    if(typeof TextDecoder==='undefined'){ bks('S4-SKIP','no TextDecoder'); }
+    else {
+      var rab4=new ArrayBuffer(16,{maxByteLength:16});
+      var t4=new Uint8Array(rab4); for(var i=0;i<16;i++) t4[i]=65;
+      var td=new TextDecoder();
+      try{ var s=td.decode(t4); bks('S4-OK','decode='+s.slice(0,8)); }catch(e){ bks('S4-THROW',err(e)); }
+      try{ rab4.resize(4); var s2=td.decode(new Uint8Array(rab4)); bks('S4-OK2','after resize='+s2); }catch(e){ bks('S4-THROW2',err(e)); }
+    }
+  }catch(e){ bks('S4-OUTER',err(e)); }
+
+  /* S5: ArrayBuffer.prototype.slice with end coercion */
+  bks('S5-PRE','AB.slice end valueOf resizes RAB');
+  try{
+    var rab5=new ArrayBuffer(32,{maxByteLength:32});
+    var e5={valueOf:function(){ try{rab5.resize(8);}catch(e){} return 24; }};
+    try{ var sl=rab5.slice(0,e5); bks('S5-OK','slice byteLen='+sl.byteLength); }catch(e){ bks('S5-THROW',err(e)); }
+  }catch(e){ bks('S5-OUTER',err(e)); }
+
+  /* S6: %TypedArray%.prototype.subarray/sort comparator resizing RAB */
+  bks('S6-PRE','TA.sort comparator resizes RAB');
+  try{
+    var rab6=new ArrayBuffer(16,{maxByteLength:16});
+    var ta6=new Uint8Array(rab6); for(var i=0;i<16;i++) ta6[i]=16-i;
+    var once=0;
+    try{ ta6.sort(function(a,b){ if(!once){ once=1; try{rab6.resize(4);}catch(e){} } return a-b; }); bks('S6-OK','sort len='+ta6.length); }catch(e){ bks('S6-THROW',err(e)); }
+  }catch(e){ bks('S6-OUTER',err(e)); }
+
+  bks('DONE','complete');
+})();
+</script></body></html>

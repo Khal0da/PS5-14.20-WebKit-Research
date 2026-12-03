@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V971A Intl/URL-ObjectURL/FileReader/XMLSerializer/XPath/XSLT/Path2D/matchMedia canary (A)</title>
+</head><body>
+<pre id="out">V971A - blind exploratory: Intl gate+stress; URL.createObjectURL/revoke+Blob; File/FileReader gate; XMLSerializer/XPathEvaluator/XSLTProcessor gate; Canvas Path2D/gradient/pattern; matchMedia. Step-beaconed.</pre>
+<canvas id="cv" width="32" height="32" style="position:absolute;left:-9999px"></canvas>
+<div id="host"><span id="a">A</span><span id="b">B</span></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), cv=document.getElementById('cv'), host=document.getElementById('host');
+  var ctx=null; try{ ctx=cv.getContext('2d'); }catch(e){}
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V971A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; Intl='+('Intl' in self)+' Seg='+!!(self.Intl&&Intl.Segmenter)+' FR='+('FileReader' in self)+' XPath='+('XPathEvaluator' in self)+' XSLT='+('XSLTProcessor' in self)+' Path2D='+('Path2D' in self)+' mql='+('matchMedia' in self));
+
+  /* S1: Intl gate+stress */
+  bks('S1-PRE','Intl');
+  try{
+    if(!('Intl' in self)){ bks('S1-SKIP','no Intl'); }
+    else {
+      var parts=[];
+      try{ parts.push('nf='+new Intl.NumberFormat('en-US').format(12345.6)); }catch(e){}
+      try{ parts.push('col='+ (new Intl.Collator('en').compare('a','b')<0)); }catch(e){}
+      try{ parts.push('pr='+new Intl.PluralRules('en').select(2)); }catch(e){}
+      if(Intl.Segmenter){ try{ var seg=new Intl.Segmenter('en',{granularity:'word'}); var n=0; for(var s of seg.segment('a b c')) n++; parts.push('seg='+n); }catch(e){ parts.push('seg='+err(e)); } } else parts.push('seg=no');
+      bks('S1-OK',parts.join(' ')||'ok');
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: URL.createObjectURL/revokeObjectURL */
+  bks('S2-PRE','createObjectURL/revoke');
+  try{
+    if(!('URL' in self) || !URL.createObjectURL || !('Blob' in self)){ bks('S2-SKIP','no'); }
+    else {
+      var urls=[];
+      for(var i=0;i<20;i++){ urls.push(URL.createObjectURL(new Blob(['x'+i]))); }
+      for(var j=0;j<urls.length;j++) URL.revokeObjectURL(urls[j]);
+      bks('S2-OK','n=20 revoked');
+    }
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: File/FileReader gate */
+  bks('S3-PRE','File/FileReader');
+  try{
+    var info=[];
+    info.push('File='+('File' in self)+' FR='+('FileReader' in self));
+    if('File' in self && 'Blob' in self){ try{ var f=new File(['hello'], 't.txt', {type:'text/plain'}); info.push('sz='+f.size); }catch(e){ info.push('F='+err(e)); } }
+    if('FileReader' in self && 'Blob' in self){
+      var fr=new FileReader();
+      fr.onload=function(){ bks('S3-OK',info.join(' ')+' read='+String(fr.result).slice(0,5)); s4(); };
+      fr.onerror=function(){ bks('S3-OK',info.join(' ')+' readErr'); s4(); };
+      fr.readAsText(new Blob(['hello']));
+      return;
+    }
+    bks('S3-OK',info.join(' '));
+  }catch(e){ bks('S3-THROW',err(e)); }
+  s4();
+
+  function s4(){
+    /* S4: XMLSerializer/XPathEvaluator/XSLTProcessor gate */
+    bks('S4-PRE','XMLSerializer/XPath/XSLT');
+    try{
+      var info=[];
+      if('XMLSerializer' in self){ var xs=new XMLSerializer(); info.push('xs='+ (xs.serializeToString(host).indexOf('A')>=0)); }
+      if('XPathEvaluator' in self){ try{ var xp=new XPathEvaluator(); var r=xp.evaluate('//span', host, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); info.push('xp='+r.snapshotLength); }catch(e){ info.push('xp='+err(e)); } }
+      else if(document.evaluate){ try{ var r2=document.evaluate('//span', host, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); info.push('docxp='+r2.snapshotLength); }catch(e){} }
+      info.push('XSLT='+('XSLTProcessor' in self));
+      bks('S4-OK',info.join(' '));
+    }catch(e){ bks('S4-THROW',err(e)); }
+    s5();
+  }
+
+  function s5(){
+    /* S5: Canvas Path2D/gradient/pattern */
+    bks('S5-PRE','Canvas Path2D/gradient/pattern');
+    try{
+      if(!ctx){ bks('S5-SKIP','no 2d'); s6(); return; }
+      var info=[];
+      if('Path2D' in self){ var p=new Path2D(); p.rect(0,0,10,10); p.arc(5,5,3,0,Math.PI*2); ctx.fill(p); info.push('p2d=ok'); }
+      var g=ctx.createLinearGradient(0,0,32,32); g.addColorStop(0,'red'); g.addColorStop(1,'blue'); ctx.fillStyle=g; ctx.fillRect(0,0,32,32);
+      var pat=ctx.createPattern(cv,'repeat'); if(pat){ ctx.fillStyle=pat; ctx.fillRect(0,0,16,16); info.push('pat=ok'); }
+      bks('S5-OK',info.join(' ')||'grad');
+    }catch(e){ bks('S5-THROW',err(e)); }
+    s6();
+  }
+
+  function s6(){
+    /* S6: matchMedia */
+    bks('S6-PRE','matchMedia');
+    try{
+      if(!('matchMedia' in self)){ bks('S6-SKIP','no'); }
+      else {
+        var mq=matchMedia('(min-width: 1px)'); var mq2=matchMedia('(prefers-reduced-motion: reduce)');
+        bks('S6-OK','m1='+mq.matches+' m2='+mq2.matches+' media='+mq.media);
+      }
+    }catch(e){ bks('S6-THROW',err(e)); }
+    bks('DONE','complete');
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V971A-DONE')<0) bks('DONE','timeout-safety'); }catch(e){} }, 5000);
+})();
+</script></body></html>

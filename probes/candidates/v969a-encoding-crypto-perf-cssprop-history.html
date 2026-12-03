@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V969A Encoding/Crypto/PerfObserver/CSS.registerProperty/History canary (A)</title>
+<style id="st"></style>
+</head><body>
+<pre id="out">V969A - blind exploratory: TextEncoder/Decoder (+stream gate) stress, crypto.getRandomValues/subtle gate+basic, PerformanceObserver lifecycle, CSS.registerProperty gate+basic, History/navigation gate. 2.42-era. Step-beaconed; *-PRE no result = crash.</pre>
+<div id="host">x</div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host'), st=document.getElementById('st');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V969A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; TE='+('TextEncoder' in self)+' TD='+('TextDecoder' in self)+' TDS='+('TextDecoderStream' in self)+' crypto='+('crypto' in self)+' subtle='+!!(self.crypto&&crypto.subtle)+' PO='+('PerformanceObserver' in self)+' regProp='+!!(self.CSS&&CSS.registerProperty)+' nav='+('navigation' in self));
+
+  /* S1: TextEncoder/Decoder stress + edge strings */
+  bks('S1-PRE','TextEncoder/Decoder stress');
+  try{
+    if(!('TextEncoder' in self) || !('TextDecoder' in self)){ bks('S1-SKIP','no TE/TD'); }
+    else {
+      var te=new TextEncoder(), td=new TextDecoder('utf-8',{fatal:false});
+      var strs=['', 'ascii', '\u0000\u007f', 'café', '\uD83D\uDE00', '\uFFFD', '\u202Ertl', 'A'.repeat(4096)];
+      var ok=0;
+      for(var i=0;i<strs.length;i++){ var u=te.encode(strs[i]); var s=td.decode(u); if(typeof s==='string') ok++; }
+      // decode odd/split surrogate bytes
+      var bad=new Uint8Array([0xF0,0x9F,0x98]); // incomplete 4-byte
+      var s2=td.decode(bad);
+      bks('S1-OK','ok='+ok+'/'+strs.length+' badlen='+s2.length);
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: TextDecoderStream/TextEncoderStream gate */
+  bks('S2-PRE','TextDecoderStream gate');
+  try{
+    var hasTDS=('TextDecoderStream' in self), hasTES=('TextEncoderStream' in self);
+    if(!hasTDS && !hasTES){ bks('S2-SKIP','no streams'); s3(); }
+    else if(hasTDS && ('ReadableStream' in self)){
+      var enc=new TextEncoder();
+      var rs=new ReadableStream({start:function(c){ c.enqueue(enc.encode('hi')); c.close(); }});
+      var outS=rs.pipeThrough(new TextDecoderStream());
+      var rdr=outS.getReader();
+      rdr.read().then(function(r){ bks('S2-OK','TDS='+hasTDS+' TES='+hasTES+' v='+(r&&r.value)); s3(); }, function(e){ bks('S2-THROW',err(e)); s3(); });
+      return;
+    } else { bks('S2-OK','TDS='+hasTDS+' TES='+hasTES+' no-pipe'); s3(); return; }
+  }catch(e){ bks('S2-THROW',err(e)); }
+  s3();
+
+  function s3(){
+    /* S3: crypto.getRandomValues + subtle gate/basic */
+    bks('S3-PRE','crypto getRandomValues/subtle');
+    try{
+      if(!('crypto' in self)){ bks('S3-SKIP','no crypto'); s4(); return; }
+      var u=new Uint8Array(32); crypto.getRandomValues(u);
+      var nz=0; for(var i=0;i<u.length;i++) if(u[i]) nz++;
+      var sub = !!crypto.subtle;
+      if(sub && crypto.subtle.digest){
+        var data=(new TextEncoder()).encode('abc');
+        crypto.subtle.digest('SHA-256', data).then(function(buf){
+          bks('S3-OK','grv_nz='+nz+' subtle=1 sha256='+ (new Uint8Array(buf)).length);
+          s4();
+        }, function(e){ bks('S3-OK','grv_nz='+nz+' subtle=1 digest-err='+err(e)); s4(); });
+        return;
+      } else { bks('S3-OK','grv_nz='+nz+' subtle='+sub); s4(); return; }
+    }catch(e){ bks('S3-THROW',err(e)); }
+    s4();
+  }
+
+  function s4(){
+    /* S4: PerformanceObserver lifecycle */
+    bks('S4-PRE','PerformanceObserver');
+    try{
+      if(!('PerformanceObserver' in self)){ bks('S4-SKIP','no PO'); s5(); }
+      else {
+        var seen=0;
+        var po=new PerformanceObserver(function(list){ try{ seen+=list.getEntries().length; }catch(e){} });
+        try{ po.observe({entryTypes:['mark','measure']}); }catch(e){ try{ po.observe({type:'mark', buffered:true}); }catch(e2){} }
+        try{ performance.mark('v969a-m1'); performance.measure('v969a-ms','v969a-m1'); }catch(e){}
+        try{ po.disconnect(); }catch(e){}
+        bks('S4-OK','seen='+seen+' types='+ (PerformanceObserver.supportedEntryTypes?PerformanceObserver.supportedEntryTypes.slice(0,6).join(','):'na'));
+        s5();
+      }
+    }catch(e){ bks('S4-THROW',err(e)); s5(); }
+  }
+
+  function s5(){
+    /* S5: CSS.registerProperty gate + basic */
+    bks('S5-PRE','CSS.registerProperty');
+    try{
+      if(!(self.CSS && CSS.registerProperty)){ bks('S5-SKIP','no registerProperty'); s6(); }
+      else {
+        var nm='--v969a-'+Math.random().toString(36).slice(2,6);
+        try{ CSS.registerProperty({name:nm, inherits:false, initialValue:'0px', syntax:'<length>'}); }catch(e){}
+        try{ if(st && st.sheet) st.sheet.insertRule('#host{'+nm+':5px}', st.sheet.cssRules.length); }catch(e){}
+        var cs=getComputedStyle(host).getPropertyValue(nm);
+        bks('S5-OK','name='+nm+' val='+String(cs).trim());
+        s6();
+      }
+    }catch(e){ bks('S5-THROW',err(e)); s6(); }
+  }
+
+  function s6(){
+    /* S6: History / navigation API gate */
+    bks('S6-PRE','History/navigation gate');
+    try{
+      var info=[];
+      info.push('hist='+!!history+' state='+ (function(){ try{return typeof history.state;}catch(e){return 'x';} })());
+      info.push('push='+ (history&&typeof history.pushState==='function'));
+      info.push('nav='+('navigation' in self));
+      if('navigation' in self){ try{ info.push('navEntries='+ (navigation.entries?navigation.entries().length:'na')); }catch(e){} }
+      // do not actually navigate; just gate
+      bks('S6-OK',info.join(' '));
+    }catch(e){ bks('S6-THROW',err(e)); }
+    bks('DONE','complete');
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V969A-DONE')<0) bks('DONE','timeout-safety'); }catch(e){} }, 5000);
+})();
+</script></body></html>

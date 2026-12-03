@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<title>V700 CSSFontFace - is it freed at all?</title></head>
+<body><pre id="out">V700 - prove or disprove that the CSSFontFace is actually freed: WeakRef + FinalizationRegistry + spray inside the finalizer.</pre>
+<script>
+/* V700  (after V696-V699: trigger fires, but ABs AND strings never take the chunk)
+ *
+ * Two hypotheses remain:
+ *   (H1) the CSSFontFace IS freed, but 96..512 FastMalloc allocations never land
+ *        on it (size class / arena mismatch),
+ *   (H2) it is NOT freed: a Ref survives inside CSSFontFaceSet after the style
+ *        element is removed, so there is no dangling object to reclaim.
+ *
+ * WeakRef / FinalizationRegistry only see JS wrappers, not the C++ CSSFontFace.
+ * But the wrapper owns `Ref<CSSFontFace>`. So if we can show the wrapper is
+ * collected, its Ref is released, and the only remaining owner would be the
+ * FontFaceSet. If the chunk then still cannot be reclaimed, H2 is confirmed.
+ *
+ * The strongest new window V700 adds: spray INSIDE the FinalizationRegistry
+ * callback, i.e. exactly after the collector dropped the wrapper and released
+ * its Ref, which is a moment no setTimeout in V696-V699 could hit.
+ *
+ * op=gcctl     : control for the GC forcing. 100 plain objects, WeakRef, drop,
+ *                churn. If they survive, our GC forcing is too weak and every
+ *                other op is inconclusive.
+ * op=weak      : 256 FontFace('w<i>','local(Arial)') added to document.fonts,
+ *                WeakRef each, then delete() all and drop the array. Churn, then
+ *                report alive/finalized. Finalizer sprays strings and scans.
+ * op=styleweak : the V696 trigger face. Grab FontFace wrappers from
+ *                document.fonts, WeakRef them, run load() and remove the style
+ *                in the then getter, then churn. Finalizer sprays.
+ * op=reset     : clear v694..v700 once-guards
+ *
+ * Canary: strings are 'A'.repeat(len); a UTF-16 unit != 65 means an engine write
+ * landed in a string that took a freed CSSFontFace chunk.
+ * One shot per WebProcess.
+ */
+'use strict';
+var PARAM = {};
+try {
+  var parts = location.search.replace(/^\?/, '').split('&');
+  for (var qi = 0; qi < parts.length; qi++) {
+    if (!parts[qi]) continue;
+    var kv = parts[qi].split('=');
+    PARAM[kv[0]] = decodeURIComponent(kv[1] || '');
+  }
+} catch (e) {}
+
+var MODE = PARAM.op || 'gcctl';
+var O = document.getElementById('out');
+function say(s) { O.textContent += '\n' + s; }
+
+function st() {
+  try { if (window.localStorage) return window.localStorage; } catch (e) {}
+  try { if (window.sessionStorage) return window.sessionStorage; } catch (e) {}
+  return null;
+}
+var ST = st();
+function stGet(k) { try { return ST ? ST.getItem(k) : null; } catch (e) { return null; } }
+function stSet(k, v) { try { if (ST) ST.setItem(k, v); } catch (e) {} }
+
+function bks(tag, body) {
+  var u = '/beacon/V700-' + tag + '?d=' + encodeURIComponent(String(body == null ? '' : body).slice(0, 900)) + '&t=' + Date.now() + '&s=1';
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); } catch (e) {}
+}
+function clearOnce() {
+  var n = 0, pref = ['v694c_', 'v695c_', 'v696c_', 'v697c_', 'v698c_', 'v699c_', 'v700c_'];
+  try {
+    var keys = [];
+    for (var k = 0; k < ST.length; k++) keys.push(ST.key(k));
+    for (var j = 0; j < keys.length; j++) {
+      for (var p = 0; p < pref.length; p++) {
+        if (keys[j] && keys[j].indexOf(pref[p]) === 0) { ST.removeItem(keys[j]); n++; break; }
+      }
+    }
+  } catch (e) {}
+  return n;
+}
+
+if (MODE === 'reset' || PARAM.reset === '1') {
+  bks('ORESET', 'cleared=' + clearOnce());
+  say('all guards cleared. Reload the index.');
+  bks('OSTEP', 'op=reset,done=1');
+} else {
+  var onceKey = 'v700c_' + MODE;
+  var once = PARAM.once === '1';
+  var blocked = false;
+  if (once) {
+    if (stGet(onceKey) === '1') blocked = true;
+    else stSet(onceKey, '1');
+  }
+
+  if (blocked) {
+    bks('OBLOCK', 'op=' + MODE);
+    say('BLOCKED (tap RESET)');
+  } else {
+    bks('OBOOT', 'op=' + MODE + ',once=' + (once ? 1 : 0));
+
+    var HAS_WEAK = (typeof WeakRef === 'function');
+    var HAS_FIN = (typeof FinalizationRegistry === 'function');
+    var LENS = []; for (var ln = 96; ln <= 512; ln += 16) LENS.push(ln);
+    var K = 2;
+
+    var reg = null;
+    var finalized = 0;
+    var finSprays = 0;
+    var finMap = [];
+    var finScanDone = false;
+    var done = false;
+
+    function hx4(v) { var h = v.toString(16); while (h.length < 4) h = '0' + h; return h; }
+
+    say('ua=' + navigator.userAgent);
+    say('mode=' + MODE + '  WeakRef=' + HAS_WEAK + '  FinalizationRegistry=' + HAS_FIN);
+
+    function sprayStrings(tag) {
+      var n = 0;
+      var t0 = performance.now();
+      for (var li = 0; li < LENS.length; li++) {
+        var len = LENS[li];
+        for (var k = 0; k < K; k++) {
+          var s = 'A'.repeat(len);
+          finMap.push({ tag: tag, len: len, s: s });
+          n++;
+        }
+      }
+      finSprays++;
+      bks('SPRAY', 'tag=' + tag + ',n=' + n + ',ms=' + Math.round(performance.now() - t0));
+      return n;
+    }
+
+    function scanStrings(tag) {
+      if (finScanDone || !finMap.length) return;
+      var out = [];
+      for (var i = 0; i < finMap.length; i++) {
+        var s = finMap[i].s, len = finMap[i].len, n = 0, first = -1;
+        for (var j = 0; j < len; j++) if (s.charCodeAt(j) !== 65) { n++; if (first < 0) first = j; }
+        if (n) {
+          var hex = '';
+          var stop = Math.min(len, first + 16);
+          for (var j = first; j < stop; j++) hex += hx4(s.charCodeAt(j));
+          out.push('t' + finMap[i].tag + '-l' + len + '-o' + first + '-n' + n + '-' + hex);
+        }
+      }
+      if (!out.length) { bks('FIN-CLEAN', 'tag=' + tag + ',n=' + finMap.length + ',sprays=' + finSprays); return; }
+      finScanDone = true;
+      bks('FIN-HIT', out.join('_').slice(0, 850));
+      say('FIN-HIT: ' + out.join(' '));
+    }
+
+    if (HAS_FIN) {
+      reg = new FinalizationRegistry(function (held) {
+        finalized++;
+        if (held && held.spray && !finScanDone) {
+          sprayStrings('fin');
+          setTimeout(function () { scanStrings('fin'); }, 60);
+        }
+      });
+    }
+
+    /* Allocation churn: JSC runs a collection when the heap grows. Large
+       throwaway typed arrays are cheap and do not use FastMalloc, so they do
+       not steal the very size class we are trying to reclaim. */
+    function churn(rounds) {
+      for (var r = 0; r < rounds; r++) {
+        var junk = new Uint8Array(2 * 1024 * 1024);
+        junk[0] = r & 255; junk[junk.length - 1] = 1;
+        var arr = new Array(20000);
+        for (var a = 0; a < arr.length; a += 997) arr[a] = { x: a };
+        junk = null; arr = null;
+      }
+    }
+
+    function setupGcCtl() {
+      var refs = [], strong = [];
+      for (var i = 0; i < 100; i++) { var o = { i: i }; strong.push(o); if (HAS_WEAK) refs.push(new WeakRef(o)); }
+      strong = null;
+      churn(12);
+      setTimeout(function () {
+        var alive = 0;
+        for (var i = 0; i < refs.length; i++) if (refs[i].deref()) alive++;
+        bks('GCCTL', 'alive=' + alive + ',of=' + refs.length + ',fin=' + finalized);
+        say('gcctl alive=' + alive + '/' + refs.length);
+        if (alive > 20) bks('GCWEAK', 'churn did not collect; weak test will be inconclusive');
+        bks('OSTEP', 'op=' + MODE + ',done=1');
+      }, 700);
+    }
+
+    function setupWeak() {
+      var N = 256, refs = [], strong = [], faces = [];
+      for (var i = 0; i < N; i++) {
+        var f = new FontFace('w' + i, 'local(Arial)');
+        document.fonts.add(f);
+        faces.push(f);
+        if (HAS_WEAK) refs.push(new WeakRef(f));
+        if (reg) { try { reg.register(f, { spray: (i === N - 1) }); } catch (e) {} }
+      }
+      bks('SETUP', 'added=' + document.fonts.size);
+      for (var i = 0; i < faces.length; i++) { try { document.fonts.delete(faces[i]); } catch (e) {} strong.push(faces[i]); }
+      strong = null; faces = null;        /* drop every strong JS reference */
+      setTimeout(function () {
+        bks('BEFORE-CHURN', 'size=' + document.fonts.size);
+        churn(14);
+        setTimeout(function () {
+          var alive = 0;
+          for (var i = 0; i < refs.length; i++) if (refs[i].deref()) alive++;
+          bks('WEAK', 'alive=' + alive + ',of=' + refs.length + ',fin=' + finalized + ',size=' + document.fonts.size);
+          say('weak alive=' + alive + '/' + refs.length + ' finalized=' + finalized);
+          if (!finSprays) { sprayStrings('timer'); setTimeout(function () { scanStrings('timer'); }, 80); }
+          bks('OSTEP', 'op=' + MODE + ',done=1');
+        }, 900);
+      }, 100);
+    }
+
+    function setupStyleWeak() {
+      var A = new FontFace('f0', 'local(Helvetica)', { unicodeRange: 'U+0041' });
+      document.fonts.add(A);
+      void A.loaded;
+      var styleEl = document.createElement('style');
+      styleEl.textContent = "@font-face { font-family: s0; src: local(Arial); unicode-range: U+0042; }";
+      document.head.appendChild(styleEl);
+
+      var refs = [];
+      try { document.fonts.forEach(function (f) { if (HAS_WEAK) refs.push(new WeakRef(f)); if (reg) reg.register(f, { spray: true }); }); } catch (e) {}
+      bks('SETUP', 'size=' + document.fonts.size + ',refs=' + refs.length);
+
+      var firedHere = false;
+      Object.defineProperty(FontFace.prototype, 'then', {
+        configurable: true,
+        get: function () {
+          if (firedHere) return undefined;
+          firedHere = true;
+          if (styleEl) { styleEl.remove(); styleEl.textContent = ''; styleEl = null; }
+          try { document.fonts.delete(this); } catch (e) {}
+          try { document.body.offsetHeight; } catch (e) {}
+          try { document.fonts.check('1em s0'); } catch (e) {}
+          setTimeout(function () {
+            churn(16);
+            setTimeout(function () {
+              var alive = 0;
+              for (var i = 0; i < refs.length; i++) if (refs[i] && refs[i].deref()) alive++;
+              bks('SWEAK', 'fired=1,refs=' + refs.length + ',alive=' + alive + ',fin=' + finalized + ',size=' + document.fonts.size);
+              say('styleweak refs=' + refs.length + ' alive=' + alive + ' fin=' + finalized);
+              if (!finSprays) { sprayStrings('timer'); setTimeout(function () { scanStrings('timer'); }, 80); }
+              bks('OSTEP', 'op=' + MODE + ',done=1');
+            }, 1200);
+          }, 60);
+          return undefined;
+        },
+        set: function () {}
+      });
+      document.fonts.load('1em f0, s0', 'AB').then(function () { bks('RESOLVED', 'fired=1'); }, function (e) { bks('REJECTED', String(e && e.name)); });
+      setTimeout(function () { if (!firedHere) bks('NOFIRE', 'trigger did not run'); }, 2500);
+    }
+
+    function run() {
+      try {
+        if (!HAS_WEAK) { bks('NOWEAK', 'WeakRef missing on this build'); bks('OSTEP', 'op=' + MODE + ',done=1'); return; }
+        if (MODE === 'gcctl') setupGcCtl();
+        else if (MODE === 'weak') setupWeak();
+        else if (MODE === 'styleweak') setupStyleWeak();
+        else { bks('BADMODE', MODE); bks('OSTEP', 'op=' + MODE + ',done=1'); }
+      } catch (e) { bks('SETUP-ERR', String(e && e.name) + ':' + String(e && e.message).slice(0, 60)); bks('OSTEP', 'op=' + MODE + ',done=1'); }
+    }
+    if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(run, 0);
+    else document.addEventListener('DOMContentLoaded', run);
+  }
+}
+</script>
+</body></html>

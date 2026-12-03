@@ -165,3 +165,22 @@ All probes tested on PS5 14.10. Results from device beacon logs.
 | Probe | Purpose | Device Result |
 |-------|---------|---------------|
 | p160 | Full Relapse CVE test suite | All patched on 14.10 |
+
+## Pending — source-grounded, not deployed
+
+| Probe | Purpose | Device Result |
+|-------|---------|---------------|
+| `probes/legacy/p493-smil-schedule-uaf.js` | F1 SMIL schedule-table UAF | **Do not deploy** — trigger invalid, see `docs/SMIL_F1_RECHECK_14.20.md` |
+
+## 2026-11-11 — P2/P3 decoder lane closed (source-only, no probes)
+
+| Probe | Purpose | Device Result |
+|-------|---------|---------------|
+| *(none built)* | P2 GIF negative rect — reachability trace | **Closed inert** — `IntSize::isEmpty() <= 0` guards every write consumer; `haveDecodedRow` never uses the rect. `docs/P2_P3_CLOSURE_14.20.md` §1 |
+| *(none built)* | P3 non-APNG parts (GIF `:306`/`:397`, ICO `:216`, WebP `:86`) | **Documented, no probes** — all crash-class (null/wild deref), no corruption claim per `docs/P2_CONFIRMATION_PLAN.md`. `docs/P2_P3_CLOSURE_14.20.md` §2 |
+
+## 2026-11-10/11 — P1 WebP OOB (closed)
+
+| Probe | Purpose | Device Result |
+|-------|---------|---------------|
+| `probes/webp/p1a-webp-misindex-signature.html` | Prove the pre-fix WebP frame/canvas misindexed copy runs on 14.20 (in-bounds by construction; no OOB write) | **Executed once 2026-11-10 22:32 UTC.** crafted32 (out-of-canvas frames) → `load-fail` (rejected at libwebp demux, `CheckFrameBounds`, 2013); control64 decoded exactly as predicted (64×124, in=3969, over=0, ×3 draws). **P1 closed: NOT REACHABLE on 14.20; stage 3 cancelled.** See `results/beacon-logs/p1a-device-run1-2026-11-10.txt` and the closure banner in `docs/P1_WEBP_OOB_WRITE_14.20.md`. |

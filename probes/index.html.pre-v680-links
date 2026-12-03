@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>PS5 14.20 - Probe Menu</title>
+<style>
+  body { background:#090b10; color:#e6edf3; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; padding:16px; }
+  h1 { color:#58a6ff; font-size:18px; margin-bottom:22px; }
+  h2 { color:#39c5bb; font-size:14px; margin-top:22px; margin-bottom:8px; }
+  a { color:#3fb950; text-decoration:none; display:block; padding:9px 0; border-bottom:1px solid #21262d; font-size:15px; }
+  a:hover { color:#58a6ff; }
+  .warn { color:#d29922; font-size:12px; margin:8px 0; }
+  code { color:#c9d1d9; background:#21262d; padding:2px 6px; border-radius:4px; }
+</style>
+</head>
+<body>
+<h1>PS5 14.20 - Probe Menu</h1>
+<p>Tap in order. A crashed run reloads here and shows BLOCKED for that op only - just tap the next link.</p>
+
+<h2>Reset</h2>
+<a href="canvas-uaf/v689.html?op=reset&cb=10">RESET - all guards</a>
+
+<h2>V689 - which call survives on an AB-owned slot</h2>
+<a href="canvas-uaf/v689.html?op=js&n=16&once=1&cb=111">1) js - JS-level access only</a>
+<a href="canvas-uaf/v689.html?op=lw0&n=16&once=1&cb=112">2) lw0 - lineWidth = 0 (early return)</a>
+<a href="canvas-uaf/v689.html?op=restore&n=16&once=1&cb=113">3) restore - restore() (early return)</a>
+<a href="canvas-uaf/v689.html?op=save&n=16&once=1&cb=114">4) save - save()</a>
+<a href="canvas-uaf/v689.html?op=bg&n=16&once=1&cb=115">5) bg - beginPath()</a>
+<a href="canvas-uaf/v689.html?op=attr&n=16&once=1&cb=116">6) attr - getContextAttributes()</a>
+<a href="canvas-uaf/v689.html?op=canvas&n=16&once=1&cb=117">7) canvas - ctx.canvas</a>
+<a href="canvas-uaf/v689.html?op=scan&n=16&once=1&cb=118">8) scan - heavy GC + scan buffers</a>
+<p class="warn"><code>OSTEP</code> = survived. No <code>OSTEP</code> (crash) = that call dies on the zeroed slot. <code>scan</code> should report <code>churn-nonzero=0</code>; anything else is a written pointer.</p>
+
+<h2>Live sanity</h2>
+<a href="canvas-uaf/v592-ctl.html?op=ping&reset=1&once=1&cb=10">ping - liveness check</a>
+
+<h2>V592 control (session A) - read-only reclaim diagnostics</h2>
+<a href="canvas-uaf/v592-ctl.html?op=resetall&reset=1&cb=10">RESET - clear v592 guards (both storages)</a>
+<a href="canvas-uaf/v592-ctl.html?op=reclaimread&n=16&reset=1&once=1&cb=11">reclaimread n=16 - read all 5 state fields (read-only)</a>
+<a href="canvas-uaf/v592-ctl.html?op=reclaimctx&n=16&reset=1&once=1&cb=10">reclaimctx n=16 - lw=4.5678</a>
+
+<h2>V592 stage bisection (session A, open 1 -> 5)</h2>
+<a href="canvas-uaf/v592.html?stage=1&noretry=1&cb=20">STG1 - trigger only (survives)</a>
+<a href="canvas-uaf/v592.html?stage=2&noretry=1&cb=21">STG2 - trigger + pre-read (crashes)</a>
+<a href="canvas-uaf/v592.html?stage=3&noretry=1&cb=22">STG3 - trigger + pre-read + spray</a>
+<a href="canvas-uaf/v592.html?stage=4&noretry=1&cb=23">STG4 - trigger + pre-read + spray + post-read</a>
+<a href="canvas-uaf/v592.html?stage=5&noretry=1&cb=24">STG5 - trigger + spray + post-read (NO pre-read)</a>
+<p class="warn">STG5: reclaim the state buffer with butterflies FIRST, then read. If it survives, the post-read is a usable OOB read.</p>
+</body>
+</html>

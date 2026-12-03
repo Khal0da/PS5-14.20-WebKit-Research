@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V962A Range + mutation-event reentrancy canary (A)</title>
+</head><body>
+<pre id="out">V962A - Range mutation (extract/delete/surround/clone/insertNode) + synchronous DOM mutation-event/custom-element reentrancy canary. Exploratory 2.42-era WebCore DOM reentrancy/UAF surface. Step-beaconed; *-PRE without result = crash.</pre>
+<div id="host"></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V962A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function flush(){ try{ host.offsetHeight; }catch(e){} }
+  bks('L','loaded; ua='+navigator.userAgent);
+
+  /* S1: Range.extractContents while DOMSubtreeModified restructures nodes */
+  bks('S1-PRE','Range.extractContents + DOMSubtreeModified reentrancy');
+  try{
+    host.innerHTML='<div id="p1"><span id="a1">A</span><b id="b1">B</b><i id="c1">C</i></div>';
+    var p1=document.getElementById('p1'), a1=document.getElementById('a1'), c1=document.getElementById('c1');
+    var fired=0;
+    function onsub(){ fired++; if(fired===1){ try{ p1.insertBefore(document.createTextNode('X'), c1); }catch(e){} } p1.removeEventListener('DOMSubtreeModified',onsub); }
+    p1.addEventListener('DOMSubtreeModified',onsub);
+    var r=document.createRange(); r.setStartBefore(a1); r.setEndAfter(c1);
+    try{ var frag=r.extractContents(); bks('S1-OK','extract len='+frag.childNodes.length+' fired='+fired); }catch(e){ bks('S1-THROW',err(e)+' fired='+fired); }
+  }catch(e){ bks('S1-OUTER',err(e)); }
+
+  /* S2: Range.deleteContents with DOMNodeRemoved listener removing boundary */
+  bks('S2-PRE','Range.deleteContents + DOMNodeRemoved mutates boundaries');
+  try{
+    host.innerHTML='<div id="p2"><span id="a2">A</span><b id="b2">B</b><i id="c2">C</i></div>';
+    var p2=document.getElementById('p2'), b2=document.getElementById('b2'), c2=document.getElementById('c2');
+    var f2=0;
+    function onrem(e){ f2++; if(f2===1){ try{ if(c2.parentNode) c2.parentNode.removeChild(c2); }catch(ex){} } b2.removeEventListener('DOMNodeRemoved',onrem); }
+    b2.addEventListener('DOMNodeRemoved',onrem);
+    var r2=document.createRange(); r2.selectNodeContents(p2);
+    try{ r2.deleteContents(); bks('S2-OK','delete done f2='+f2+' children='+p2.childNodes.length); }catch(e){ bks('S2-THROW',err(e)+' f2='+f2); }
+  }catch(e){ bks('S2-OUTER',err(e)); }
+
+  /* S3: Range.surroundContents with mutation during insertion */
+  bks('S3-PRE','Range.surroundContents + DOMNodeInserted reentrancy');
+  try{
+    host.innerHTML='<div id="p3"><span id="a3">hello</span><span id="b3">world</span></div>';
+    var p3=document.getElementById('p3'), a3=document.getElementById('a3'), b3=document.getElementById('b3');
+    var f3=0;
+    function onins(e){ f3++; if(f3===1){ try{ p3.appendChild(document.createTextNode('!')); }catch(ex){} } document.removeEventListener('DOMNodeInserted',onins,true); }
+    document.addEventListener('DOMNodeInserted',onins,true);
+    var r3=document.createRange(); r3.setStart(a3.firstChild,0); r3.setEnd(b3.firstChild,5);
+    try{ var wrap=document.createElement('em'); r3.surroundContents(wrap); bks('S3-OK','surround done f3='+f3); }catch(e){ bks('S3-THROW',err(e)+' f3='+f3); }
+  }catch(e){ bks('S3-OUTER',err(e)); }
+
+  /* S4: custom element connectedCallback mutates during Range.insertNode/fragment insertion */
+  bks('S4-PRE','custom element reaction mutates during Range.insertNode');
+  try{
+    var name='x-v962a-'+Date.now().toString(36);
+    var f4=0;
+    class X extends HTMLElement{ connectedCallback(){ f4++; if(f4===1){ try{ var s=document.createElement('span'); s.textContent='Z'; host.appendChild(s); }catch(e){} } } }
+    customElements.define(name,X);
+    host.innerHTML='<div id="p4">before <b id="b4">mid</b> after</div>';
+    var b4=document.getElementById('b4');
+    var r4=document.createRange(); r4.setStartBefore(b4); r4.collapse(true);
+    try{ r4.insertNode(document.createElement(name)); flush(); bks('S4-OK','insertNode+reaction f4='+f4); }catch(e){ bks('S4-THROW',err(e)+' f4='+f4); }
+  }catch(e){ bks('S4-OUTER',err(e)); }
+
+  /* S5: Node.normalize / splitText with mutation listeners and live Range */
+  bks('S5-PRE','Text.splitText + live Range + mutation listener');
+  try{
+    host.innerHTML='<div id="p5"></div>';
+    var p5=document.getElementById('p5');
+    var t=document.createTextNode('HelloWorld'); p5.appendChild(t);
+    var r5=document.createRange(); r5.setStart(t,2); r5.setEnd(t,7);
+    var f5=0;
+    function onch(){ f5++; if(f5===1){ try{ p5.appendChild(document.createTextNode('!')); }catch(e){} } p5.removeEventListener('DOMCharacterDataModified',onch); }
+    p5.addEventListener('DOMCharacterDataModified',onch);
+    try{ var t2=t.splitText(5); bks('S5-OK','split t='+t.data+' t2='+t2.data+' range='+r5.toString()+' f5='+f5); }catch(e){ bks('S5-THROW',err(e)+' f5='+f5); }
+  }catch(e){ bks('S5-OUTER',err(e)); }
+
+  /* S6: stress - repeated Range extract/delete with subtree modified */
+  bks('S6-PRE','stress 12x Range.extract/delete + DOMSubtreeModified');
+  try{
+    var ok=0,th=0;
+    for(var i=0;i<12;i++){
+      host.innerHTML='<div id="ps"><span>a</span><b>b</b><i>c</i><u>d</u></div>';
+      var ps=host.firstChild;
+      var fn=function(){ try{ if(ps && ps.lastChild) ps.removeChild(ps.lastChild); }catch(e){} ps.removeEventListener('DOMSubtreeModified',fn); };
+      ps.addEventListener('DOMSubtreeModified',fn);
+      var rx=document.createRange(); rx.selectNodeContents(ps);
+      try{ (i%2?rx.deleteContents():rx.extractContents()); ok++; }catch(e){ th++; }
+    }
+    bks('S6-OK','ok='+ok+' th='+th);
+  }catch(e){ bks('S6-OUTER',err(e)); }
+
+  bks('DONE','complete');
+})();
+</script></body></html>

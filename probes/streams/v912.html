@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V912 - Worker realm: tee under-yield + clone pool integrity</title>
+<style>
+  body { background:#0b0e14; color:#d7e0ea; font-family:ui-monospace,Menlo,monospace; padding:14px; }
+  h1 { color:#58a6ff; font-size:16px; margin:0 0 6px; }
+  p { color:#8b949e; font-size:12px; margin:4px 0 12px; }
+  pre { font-size:12px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>V912 - Worker realm probe (tee under-yield + clone pool integrity)</h1>
+<p>Each case = one fresh Worker. ctl / w_n2 / pool are safe. w_n1 / w_n1_deep may kill the WebProcess (once-guarded) - after a crash the tab auto-reloads into M-BLOCK.</p>
+<pre id="out">starting...</pre>
+<script>
+'use strict';
+var O = document.getElementById('out');
+function qs(name) { var m = new RegExp('[?&]' + name + '=([^&]+)').exec(location.search); return m ? decodeURIComponent(m[1]) : ''; }
+var CASE = qs('case') || '';
+var ONCE = qs('once') === '1';
+var RUN = 'r' + Math.random().toString(36).slice(2, 10);
+function bks(tag, body) {
+  O.textContent += '\n' + tag + ' ' + String(body).slice(0, 120);
+  var u = '/beacon/V912-' + tag + '?d=' + encodeURIComponent(String(body).slice(0, 400)) + '&run=' + encodeURIComponent(RUN) + '&t=' + Date.now() + '&s=1';
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); }
+  catch (e) { try { var i = new Image(); i.src = u; } catch (e2) {} }
+}
+function errOf(e) { return e ? String(e.name || 'Error') + ':' + String(e.message || '').slice(0, 90) : 'none'; }
+window.onerror = function (msg, src, line, col) { bks('M-ERROR', 'msg=' + msg + ',line=' + line + ',col=' + col); return false; };
+window.addEventListener('unhandledrejection', function (e) { bks('M-REJECT', String((e && e.reason) || e).slice(0, 140)); });
+
+var HANG_MS = 3500;
+function guardKey(c) { return 'v912c_' + c; }
+function onceHeld(c) { try { return localStorage.getItem(guardKey(c)) === '1'; } catch (e) { return false; } }
+function markOnce(c) { try { localStorage.setItem(guardKey(c), '1'); } catch (e) {} }
+
+function doReset() {
+  var n = 0;
+  try {
+    var rm = [];
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('v912c_') === 0) rm.push(k); }
+    for (var j = 0; j < rm.length; j++) { localStorage.removeItem(rm[j]); n++; }
+  } catch (e) {}
+  bks('M-RESET', 'cleared=' + n);
+}
+
+function spawnWorker(caseId, destructive) {
+  if (destructive && ONCE && onceHeld(caseId)) { bks('M-BLOCK', caseId + ':once-guard-held'); return; }
+  if (destructive && ONCE) markOnce(caseId);
+  bks('M-BOOT', 'case=' + caseId + ',run=' + RUN + ',once=' + (ONCE ? '1' : '0'));
+  var w;
+  try { w = new Worker('v912-worker.js?case=' + encodeURIComponent(caseId) + '&run=' + encodeURIComponent(RUN)); }
+  catch (e) { bks('M-WERR', 'spawn:' + errOf(e)); return; }
+  var done = false;
+  w.onmessage = function (ev) { if (done) return; done = true; bks('M-WMSG', caseId + ':' + JSON.stringify(ev.data).slice(0, 220)); };
+  w.onerror = function (ev) { if (done) return; done = true; bks('M-WERR', caseId + ':' + String(ev.message || 'err').slice(0, 160)); };
+  setTimeout(function () {
+    if (done) return;
+    bks('M-MAIN-ALIVE', 'case=' + caseId + ',ms=' + HANG_MS + ',no-W-DONE');
+    try { w.terminate(); } catch (e) {}
+    bks('M-HANG', caseId + ',action=terminated');
+  }, HANG_MS);
+}
+
+function runPool() {
+  bks('M-BOOT', 'case=pool,run=' + RUN);
+  var o1 = { tag: 'A', v: 1 };
+  var o2 = { tag: 'B', v: 2 };
+  var big1 = 10, big2 = 20, hasBig = false;
+  try { big1 = BigInt(10); big2 = BigInt(20); hasBig = true; } catch (e) {}
+  var payload = [o1, big1, o2, big2, o1, new Map([[1, 'm']]), new Set(['s1']), new Date(1234567890), new Uint8Array([9, 8, 7])];
+  var w;
+  try { w = new Worker('v912-worker.js?case=echo&run=' + encodeURIComponent(RUN)); }
+  catch (e) { bks('M-WERR', 'spawn:' + errOf(e)); return; }
+  var done = false;
+  w.onmessage = function (ev) {
+    if (done) return; done = true;
+    var d = ev.data || {};
+    if (!d.echo) { bks('M-POOL', 'echo-err:' + String(d.err || 'none')); return; }
+    var p = d.payload;
+    var r = [];
+    try {
+      r.push('len=' + p.length);
+      r.push('p0=' + (p[0] && p[0].tag === 'A' ? 'A-ok' : 'A-BAD:' + (typeof p[0])));
+      if (hasBig) r.push('p1=' + (typeof p[1] === 'bigint' && String(p[1]) === '10' ? 'big-ok' : 'BAD:' + (typeof p[1])));
+      else r.push('p1=nobigint-build');
+      r.push('p2=' + (p[2] && p[2].tag === 'B' ? 'B-ok' : 'B-BAD:' + (typeof p[2])));
+      r.push('p4=' + (p[4] === p[0] ? 'ident-ok' : 'IDENT-DESYNC:' + (typeof p[4])));
+      r.push('map=' + (p[5] instanceof Map && p[5].get(1) === 'm' ? 'ok' : 'BAD'));
+      r.push('set=' + (p[6] instanceof Set && p[6].has('s1') ? 'ok' : 'BAD'));
+      r.push('date=' + (p[7] instanceof Date && p[7].getTime() === 1234567890 ? 'ok' : 'BAD'));
+      r.push('u8=' + (p[8] instanceof Uint8Array && p[8][0] === 9 ? 'ok' : 'BAD'));
+    } catch (e) { r.push('verify-err=' + errOf(e)); }
+    bks('M-POOL', r.join(','));
+  };
+  w.onerror = function (ev) { if (done) return; done = true; bks('M-WERR', 'pool:' + String(ev.message || 'err').slice(0, 160)); };
+  setTimeout(function () { if (done) return; done = true; bks('M-HANG', 'pool,ms=' + HANG_MS); try { w.terminate(); } catch (e) {} }, HANG_MS);
+  try { w.postMessage({ cmd: 'echo', payload: payload }); } catch (e2) { bks('M-WERR', 'post:' + errOf(e2)); }
+}
+
+bks('M-READY', 'v912,case=' + (CASE || 'none') + ',run=' + RUN);
+if (CASE === 'reset') { doReset(); }
+else if (CASE === 'ctl') { spawnWorker('w_ctl', false); }
+else if (CASE === 'w_n2') { spawnWorker('w_n2', false); }
+else if (CASE === 'w_n1') { spawnWorker('w_n1', true); }
+else if (CASE === 'w_n1_deep') { spawnWorker('w_n1_deep', true); }
+else if (CASE === 'pool') { runPool(); }
+else { bks('M-IDLE', 'add ?case=ctl|w_n2|w_n1|w_n1_deep|pool|reset'); }
+</script>
+</body>
+</html>

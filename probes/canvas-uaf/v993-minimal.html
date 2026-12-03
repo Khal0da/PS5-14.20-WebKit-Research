@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>V993 Minimal</title></head><body>
+<h1>V993 Minimal</h1>
+<div id="out"></div>
+<script>
+function qs(name, def) {
+  var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)'));
+  return m ? decodeURIComponent(m[1]) : def;
+}
+var RUN = qs('cb', '993x');
+function bk(tag, body) {
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + tag + '?d=' + encodeURIComponent(body) + '&t=' + Date.now() + '&s=1&run=' + RUN;
+  } catch(e) {}
+}
+bk('BOOT', RUN + '|V993-minimal-boot');
+
+// Test 1: ctx.filter support
+var c = document.createElement('canvas');
+c.width = 64; c.height = 64;
+var ctx = c.getContext('2d');
+var filterSupported = false;
+try { ctx.filter = 'blur(0.1px)'; filterSupported = true; } catch(e) { filterSupported = false; }
+bk('TEST1', RUN + '|filter-supported=' + filterSupported);
+
+// Test 2: drawImage with filter
+var c2 = document.createElement('canvas');
+c2.width = 64; c2.height = 64;
+var ctx2 = c2.getContext('2d');
+ctx2.filter = 'blur(0.1px)';
+try {
+  ctx2.drawImage(c, 0, 0);
+  bk('TEST2', RUN + '|drawImage=ok');
+} catch(e) {
+  bk('TEST2', RUN + '|drawImage=FAIL:' + e);
+}
+
+// Test 3: getImageData
+try {
+  var d = ctx2.getImageData(0, 0, 64, 64).data;
+  var nz = 0;
+  for (var i = 0; i < d.length; i++) if (d[i] !== 0) nz++;
+  bk('TEST3', RUN + '|getImageData=ok|nonZero=' + nz);
+} catch(e) {
+  bk('TEST3', RUN + '|getImageData=FAIL:' + e);
+}
+
+document.getElementById('out').textContent = 'Tests sent';
+</script>
+</body></html>

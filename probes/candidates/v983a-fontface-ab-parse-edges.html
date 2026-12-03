@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V983A FontFace ArrayBuffer/bytes parse edge canary (A, 2b)</title>
+</head><body>
+<pre id="out">V983A (A, SA) - FontFace ArrayBuffer/ArrayBufferView parse edge canary (2b, present parsing/bytes). Gates FontFace/document.fonts. Feeds malformed/truncated/random/empty/wrong-magic/odd-size font bytes via new FontFace() and fontFace.load(); also add/clear lifecycle edges. Goal: handled reject/throw vs crash. Step-beaconed (*-PRE no result = crash). SAFE (no exploit payloads).</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V983A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+  window.onerror=function(m,s,l){ bks('ERR','onerror:'+String(m)+'@'+l); };
+
+  var hasFF=!!self.FontFace, hasFonts=!!(document&&document.fonts);
+  bks('S0-PRE','gates');
+  bks('S0-OK','FontFace='+hasFF+' document.fonts='+hasFonts+' AB='+!!self.ArrayBuffer+' TA='+!!self.Uint8Array);
+
+  function mkRand(n){ var u=new Uint8Array(n); for(var i=0;i<n;i++) u[i]=(Math.random()*256)|0; return u.buffer; }
+  function mkFill(n,v){ var u=new Uint8Array(n); if(v!=null) for(var i=0;i<n;i++) u[i]=v; return u.buffer; }
+  function mkSeq(n){ var u=new Uint8Array(n); for(var i=0;i<n;i++) u[i]=i&255; return u.buffer; }
+  // minimal-ish plausible headers (not full valid fonts) + mutations
+  function mkOTHead(){ // 'OTTO' / sfnt-like prefix fragment
+    var u=new Uint8Array(64); var s=[0x4f,0x54,0x54,0x4f,0,1,0,4,0,0,0,0]; for(var i=0;i<s.length;i++) u[i]=s[i]; return u.buffer; }
+  function mkTTFHead(){ var u=new Uint8Array(64); var s=[0,1,0,0,0,1,0,0,0,0]; for(var i=0;i<s.length;i++) u[i]=s[i]; return u.buffer; }
+  function mkWOFF(){ var u=new Uint8Array(64); var s=[0x77,0x4f,0x46,0x46,0,1,0,0,0,0,0,64]; for(var i=0;i<s.length;i++) u[i]=s[i]; return u.buffer; }
+
+  var cases=[];
+  if(hasFF){
+    cases.push(['empty', mkFill(0)]);
+    cases.push(['1byte', mkFill(1,0)]);
+    cases.push(['3bytes', mkFill(3,0x41)]);
+    cases.push(['rand16', mkRand(16)]);
+    cases.push(['rand64', mkRand(64)]);
+    cases.push(['rand256', mkRand(256)]);
+    cases.push(['rand1024', mkRand(1024)]);
+    cases.push(['zero64', mkFill(64,0)]);
+    cases.push(['ff64', mkFill(64,0xff)]);
+    cases.push(['OTTO-hdr64', mkOTHead()]);
+    cases.push(['TTF-hdr64', mkTTFHead()]);
+    cases.push(['WOFF-hdr64', mkWOFF()]);
+    cases.push(['seq128', mkSeq(128)]);
+  }
+
+  function testCase(name, ab){
+    bks('C-PRE', name+'|len='+ab.byteLength);
+    var ff, ctorOk=false;
+    try{
+      ff = new FontFace('v983a_'+name.replace(/[^a-z0-9]/gi,''), ab, {style:'normal', weight:'400'});
+      ctorOk=true;
+      bks('C-CTOR', name+' ok status='+(ff&&ff.status));
+    }catch(e){ bks('C-CTOR-THROW', name+' '+err(e)); return Promise.resolve(); }
+    if(!ff || !ff.load) { bks('C-NOLOAD', name); return Promise.resolve(); }
+    var p;
+    try{ p = ff.load(); }catch(e){ bks('C-LOAD-THROW', name+' '+err(e)); return Promise.resolve(); }
+    if(!p || !p.then){ bks('C-LOAD-NOP', name+' typeof='+(typeof p)); return Promise.resolve(); }
+    // race with timeout
+    var to = new Promise(function(res){ setTimeout(function(){ res('timeout'); }, 2500); });
+    return Promise.race([p.then(function(loaded){ return 'ok:'+ (loaded&&loaded.status); }).catch(function(e){ return 'reject:'+err(e); }), to])
+      .then(function(r){
+        bks('C-LOAD', name+' '+String(r).slice(0,180));
+        // lifecycle edges: add/remove if loaded-ish
+        if(hasFonts && ff){
+          try{ document.fonts.add(ff); bks('C-ADD', name+' size='+ (document.fonts.size||'?')); document.fonts.delete(ff); }catch(e){ bks('C-ADD-ERR', name+' '+err(e)); }
+        }
+        // view variant: try Uint8Array view source on same backing where sensible? (new case pattern)
+      });
+  }
+
+  var idx=0;
+  function runNext(){
+    if(idx>=cases.length){ bks('S1-OK','cases='+cases.length); runViews(); return; }
+    var c=cases[idx++]; testCase(c[0], c[1]).then(runNext).catch(function(e){ bks('C-ERR',c[0]+' '+err(e)); runNext(); });
+  }
+
+  function runViews(){
+    bks('S2-PRE','TypedArray view sources');
+    if(!hasFF){ bks('S2-SKIP','no FontFace'); finish(); return; }
+    var ab = mkRand(128);
+    var views=[['U8', new Uint8Array(ab)], ['U8-sub', new Uint8Array(ab,16,32)], ['U16', new Uint16Array(ab)], ['DV', new DataView(ab,8,64)]];
+    var i=0;
+    function nv(){
+      if(i>=views.length){ bks('S2-OK','done'); finish(); return; }
+      var v=views[i++]; bks('V-PRE', v[0]);
+      try{
+        var ff=new FontFace('v983a_view_'+v[0], v[1]);
+        var p=ff.load();
+        var to=new Promise(function(res){ setTimeout(function(){res('timeout');},2000); });
+        Promise.race([p.then(function(){return 'ok';}).catch(function(e){return 'reject:'+err(e);}), to]).then(function(r){ bks('V-RES',v[0]+' '+r); nv(); });
+      }catch(e){ bks('V-THROW',v[0]+' '+err(e)); nv(); }
+    }
+    nv();
+  }
+
+  function finish(){ bks('SUMMARY','done cases='+cases.length); done('complete'); }
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V983A-DONE')<0) done('timeout-safety'); }catch(e){} }, 45000);
+  bks('S1-PRE','cases='+cases.length);
+  runNext();
+})();
+</script></body></html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v996-leakscan</title></head>
+<body>
+<canvas id="c"></canvas>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '996a');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+
+function scanBytes(u8, limit){
+  limit = limit || u8.length;
+  var nonZero = 0, firstNZ = -1, samples = [];
+  for (var i=0;i<limit;i++){
+    if (u8[i] !== 0){
+      nonZero++;
+      if (firstNZ < 0) firstNZ = i;
+      if (samples.length < 16) samples.push(i+":"+u8[i]);
+    }
+  }
+  // look for 64-bit-ish pointer-like patterns in 8-byte aligned windows (little endian)
+  var ptrLike = 0;
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  for (var off=0; off + 8 <= Math.min(limit, u8.length); off += 8){
+    try {
+      var lo = dv.getUint32(off, true);
+      var hi = dv.getUint32(off+4, true);
+      if (hi >= 0x00000000 && hi <= 0x0000ffff){
+        var val = hi * 0x100000000 + lo;
+        if (val >= 0x100000000 && val < 0x900000000) ptrLike++;
+      }
+    } catch(e){}
+  }
+  return {len:u8.length, nonZero:nonZero, firstNZ:firstNZ, ptrLike:ptrLike, samples:samples};
+}
+
+function test(name, fn){
+  try {
+    var r = fn();
+    bk('TEST', name + '|' + JSON.stringify(r));
+    return r;
+  } catch(e){
+    bk('TEST_ERR', name + '|' + String(e));
+    return {err:String(e)};
+  }
+}
+
+function run(){
+  bk('BOOT','v996-leakscan run='+RUN);
+  var caps = {};
+  try { caps.canvas2d = !!document.getElementById('c').getContext('2d'); } catch(e){ caps.canvas2d = 'err'; }
+  try { caps.offscreen = (typeof OffscreenCanvas !== 'undefined'); } catch(e){ caps.offscreen = 'err'; }
+  try { caps.webgl = !!document.createElement('canvas').getContext('webgl'); } catch(e){ caps.webgl = 'err'; }
+  try { caps.webgl2 = !!document.createElement('canvas').getContext('webgl2'); } catch(e){ caps.webgl2 = 'err'; }
+  try { caps.imageBitmap = (typeof createImageBitmap !== 'undefined'); } catch(e){ caps.imageBitmap = 'err'; }
+  try { caps.imageDataCtor = (typeof ImageData !== 'undefined'); } catch(e){ caps.imageDataCtor = 'err'; }
+  bk('CAPS', JSON.stringify(caps));
+
+  var c = document.getElementById('c');
+  var ctx = c.getContext('2d');
+
+  test('createImageData_1x1', function(){ c.width=1;c.height=1; var id=ctx.createImageData(1,1); return scanBytes(id.data); });
+  test('createImageData_64x64', function(){ c.width=64;c.height=64; var id=ctx.createImageData(64,64); return scanBytes(id.data); });
+  test('createImageData_256x256', function(){ c.width=256;c.height=256; var id=ctx.createImageData(256,256); return scanBytes(id.data); });
+
+  test('getImageData_blank_64x64', function(){ c.width=64;c.height=64; ctx.clearRect(0,0,64,64); var id=ctx.getImageData(0,0,64,64); return scanBytes(id.data); });
+  test('getImageData_unpainted_newcanvas_64x64', function(){ var c2=document.createElement('canvas'); c2.width=64;c2.height=64; var x=c2.getContext('2d'); var id=x.getImageData(0,0,64,64); return scanBytes(id.data); });
+
+  test('getImageData_partial_draw', function(){ c.width=64;c.height=64; ctx.clearRect(0,0,64,64); ctx.fillStyle='rgba(255,0,0,255)'; ctx.fillRect(0,0,8,8); var id=ctx.getImageData(0,0,64,64); return scanBytes(id.data); });
+
+  // large buffer to probe heap reuse
+  test('createImageData_512x512', function(){ c.width=512;c.height=512; var id=ctx.createImageData(512,512); return scanBytes(id.data, 200000); });
+  test('getImageData_blank_512x512', function(){ c.width=512;c.height=512; ctx.clearRect(0,0,512,512); var id=ctx.getImageData(0,0,512,512); return scanBytes(id.data, 200000); });
+
+  // multiple rounds to encourage reuse
+  var agg = {nonZero:0, ptrLike:0};
+  for (var r=0;r<10;r++){
+    var id = ctx.createImageData(128,128);
+    var s = scanBytes(id.data);
+    agg.nonZero += s.nonZero; agg.ptrLike += s.ptrLike;
+  }
+  bk('ROUND10', JSON.stringify(agg));
+
+  // WebGL readPixels if available
+  if (caps.webgl || caps.webgl2){
+    test('webgl_readPixels_64x64', function(){
+      var glc=document.createElement('canvas'); glc.width=64; glc.height=64;
+      var gl = glc.getContext('webgl') || glc.getContext('webgl2');
+      if (!gl) return {no:'gl'};
+      var buf = new Uint8Array(64*64*4);
+      // do not clear explicitly beyond defaults
+      gl.readPixels(0,0,64,64, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      return scanBytes(buf);
+    });
+  }
+
+  // toDataURL / toBlob presence (sync part)
+  test('toDataURL_small', function(){ c.width=2;c.height=2; ctx.clearRect(0,0,2,2); var d=c.toDataURL(); return {len:d.length, head:d.slice(0,40)}; });
+
+  bk('SUMMARY','done');
+  bk('VERDICT','LEAKSCAN_COMPLETE');
+  flush();
+}
+
+run();
+</script>
+</body></html>

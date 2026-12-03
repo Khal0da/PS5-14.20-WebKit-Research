@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V964A Editing/Selection reentrancy canary (A)</title>
+</head><body>
+<pre id="out">V964A - contenteditable/editing + Selection reentrancy canary (execCommand/insertText, input/beforeinput/selectionchange listeners mutating DOM). Exploratory 2.42-era. Step-beaconed; *-PRE without result = crash.</pre>
+<div id="host"></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V964A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function flush(){ try{ host.offsetHeight; getSelection(); }catch(e){} }
+  bks('L','loaded; ua='+navigator.userAgent+' ce='+document.queryCommandSupported('insertText'));
+
+  host.innerHTML='<div id="ed" contenteditable="true"><p id="p1">hello <b id="b1">world</b></p></div>';
+  var ed=document.getElementById('ed'), p1=document.getElementById('p1'), b1=document.getElementById('b1');
+  try{ ed.focus(); }catch(e){}
+
+  /* S1: Selection manipulation + DOM mutation */
+  bks('S1-PRE','Selection addRange/removeAllRanges + DOM mutation');
+  try{
+    var sel=window.getSelection();
+    sel.removeAllRanges();
+    var r=document.createRange(); r.selectNodeContents(p1);
+    sel.addRange(r);
+    var extra=document.createElement('span'); extra.textContent='!'; p1.appendChild(extra);
+    sel.removeAllRanges(); r.selectNodeContents(b1); sel.addRange(r);
+    bks('S1-OK','rangeCount='+sel.rangeCount+' txt='+sel.toString().slice(0,20));
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: execCommand insertText/delete with input listener mutating DOM */
+  bks('S2-PRE','execCommand insertText + input listener mutates');
+  try{
+    var f2=0;
+    function onin(e){ f2++; if(f2===1){ try{ var s=document.createElement('i'); s.textContent='Z'; p1.appendChild(s);}catch(ex){} } ed.removeEventListener('input',onin); }
+    ed.addEventListener('input',onin);
+    var sel2=window.getSelection(); sel2.removeAllRanges();
+    var r2=document.createRange(); r2.setStart(p1.firstChild,0); r2.collapse(true); sel2.addRange(r2);
+    var ok2=document.execCommand('insertText', false, 'XY');
+    bks('S2-OK','exec='+ok2+' f2='+f2+' text='+p1.textContent.slice(0,30));
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: execCommand delete/backspace with beforeinput mutating */
+  bks('S3-PRE','execCommand delete + beforeinput mutates');
+  try{
+    var f3=0;
+    function onbi(e){ f3++; if(f3===1){ try{ p1.normalize(); }catch(ex){} } ed.removeEventListener('beforeinput',onbi); }
+    ed.addEventListener('beforeinput',onbi);
+    var ok3=document.execCommand('delete', false, null);
+    bks('S3-OK','exec='+ok3+' f3='+f3);
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: selectionchange listener triggers DOM changes (async-ish but scheduled) */
+  bks('S4-PRE','selectionchange + programmatic selection moves');
+  try{
+    var f4=0;
+    function onsc(){ f4++; }
+    document.addEventListener('selectionchange',onsc);
+    var sel4=window.getSelection();
+    for(var i=0;i<5;i++){ sel4.removeAllRanges(); var rr=document.createRange(); if(p1.firstChild) rr.setStart(p1.firstChild,0); rr.collapse(true); sel4.addRange(rr); }
+    bks('S4-OK','moves done sync-f4='+f4);
+    document.removeEventListener('selectionchange',onsc);
+  }catch(e){ bks('S4-THROW',err(e)); }
+
+  /* S5: formatBlock / bold toggles in nested editable */
+  bks('S5-PRE','execCommand format commands');
+  try{
+    ed.innerHTML='<p>one</p><p>two</p>';
+    var sel5=window.getSelection(); sel5.removeAllRanges();
+    var r5=document.createRange(); r5.selectNodeContents(ed); sel5.addRange(r5);
+    var a=document.execCommand('bold',false,null);
+    var b=document.execCommand('italic',false,null);
+    bks('S5-OK','bold='+a+' italic='+b+' html='+ed.innerHTML.slice(0,80));
+  }catch(e){ bks('S5-THROW',err(e)); }
+
+  /* S6: contenteditable=false toggled during mutation + focus/blur */
+  bks('S6-PRE','toggle contenteditable + focus/blur');
+  try{
+    ed.setAttribute('contenteditable','false'); flush();
+    ed.setAttribute('contenteditable','true'); try{ ed.focus(); }catch(e){} flush();
+    ed.blur(); ed.setAttribute('contenteditable','plaintext-only'); flush();
+    ed.setAttribute('contenteditable','true');
+    bks('S6-OK','ce='+ed.getAttribute('contenteditable'));
+  }catch(e){ bks('S6-THROW',err(e)); }
+
+  bks('DONE','complete');
+})();
+</script></body></html>

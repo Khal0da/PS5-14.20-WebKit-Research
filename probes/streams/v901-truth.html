@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V901 - truth harness (iterator usage + count vs type + env fingerprint)</title>
+<style>
+  body { background:#0b0e14; color:#d7e0ea; font-family:ui-monospace,Menlo,monospace; padding:14px; }
+  h1 { color:#58a6ff; font-size:15px; margin:0 0 6px; }
+  p  { color:#8b949e; font-size:12px; margin:4px 0 10px; }
+  pre { font-size:12px; white-space:pre-wrap; }
+  table { border-collapse:collapse; font-size:12px; margin-top:8px; }
+  td,th { border:1px solid #30363d; padding:3px 7px; text-align:left; }
+  th { color:#58a6ff; }
+  .crash { color:#ff7b72; }
+  .ok { color:#7ee787; }
+</style>
+</head>
+<body>
+<h1>V901 - truth harness</h1>
+<p>
+Self-resuming diagnostic sweep. Each page load runs ONE op, one shot per WebProcess.
+Progress is written to localStorage BEFORE the op runs, so if the WebProcess dies,
+the next load records it as CRASH and continues with the next op.
+No grooming, no stale-slot reads, no pointers.<br>
+Every beacon carries <b>id=&lt;run&gt;</b>, <b>b=&lt;boot&gt;</b>, <b>n=&lt;seq&gt;</b> so the raw
+server log can be verified independently (a crash = START with no DONE for the same boot).
+</p>
+<p>
+Crashing ops bracket the call: <b>PRE-TEE</b> is sent just before the poison is installed,
+immediately followed by <code>tee()</code>; <b>POST-TEE</b> is sent only if <code>tee()</code> returns.
+PRE-TEE without POST-TEE = the WebProcess died inside <code>tee()</code>.<br>
+Add <b>&amp;deep=1</b> to beacon every <code>next()</code> the engine performs
+(<b>ITER-NEXT</b> / <b>ITER-DONE</b>). That is the only mode that can point at the exact
+iterator step, but the beacons perturb timing, so run it as a separate pass.<br>
+Separately, every op writes its last completed step to <code>localStorage</code>
+(<code>v901_phase</code>). If the WebProcess dies, the next boot reports it as
+<b>phase=&lt;op&gt;:&lt;step&gt;</b> in <b>CRASH-DETECTED</b>, e.g.
+<code>op=n1o,phase=n1o:tee-call</code>.
+</p>
+<p>
+Start: <b>?op=auto</b> &nbsp;|&nbsp; single op: <b>?op=cnt</b> / <b>?op=cnt5</b> &nbsp;|&nbsp; deep: <b>?op=n1o&amp;deep=1</b> &nbsp;|&nbsp; clear: <b>?reset=1</b>
+</p>
+<pre id="out">starting...</pre>
+<div id="tbl"></div>
+<script>
+'use strict';
+/* V901 - what this answers, exactly:
+ *
+ * Q1. Is Array.prototype[Symbol.iterator] consulted at all inside
+ *     new ReadableStream() / tee() / getReader()?  -> op=cnt
+ *     It also self-tests the counter (spread of [1,2,3]) so a zero is real,
+ *     not a broken instrument.
+ *
+ * Q2. Does the crash track the NUMBER of yielded items or the TYPE
+ *     (plain object vs real ReadableStream)?  -> ops n1o..n3s
+ *     Never tested before: count=1 with a real stream, count=2/3 with objects.
+ *
+ * Q3. Does tee() ever return the yielded values themselves?
+ *     -> identity check id0/id1 on the stream ops.
+ *
+ * Q4. Which WebKit generation is this?  -> op=env (feature bracket).
+ *
+ * Q5. Control: is the crash reproducible without any poisoning? -> op=ctl, op=pre
+ */
+
+var SEEK = location.pathname;
+var DEEP = /[?&]deep=1/.test(location.search);   /* per-next() tracing (may perturb) */
+
+function lsGet(k) { try { return window.localStorage.getItem('v901_' + k); } catch (e) { return null; } }
+function lsSet(k, v) { try { window.localStorage.setItem('v901_' + k, String(v)); } catch (e) {} }
+
+/* ---- evidence identity: run survives reloads, boot is one page load ---- */
+var RUNID = lsGet('run');
+if (!RUNID) {
+  RUNID = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  lsSet('run', RUNID);
+}
+var BOOTID = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+var BN = 0;   /* monotonic beacon counter within this boot */
+
+function bks(tag, body) {
+  BN++;
+  var u = '/beacon/V901-' + tag + '?d=' +
+          encodeURIComponent(String(body == null ? '' : body).slice(0, 450)) +
+          '&t=' + Date.now() + '&s=1' +
+          '&id=' + encodeURIComponent(RUNID) +
+          '&b=' + encodeURIComponent(BOOTID) +
+          '&n=' + BN;
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); }
+  catch (e) { try { var i = new Image(); i.src = u; } catch (e2) {} }
+}
+
+var O = document.getElementById('out');
+function say(s) { O.textContent += '\n' + s; }
+
+/* ---- last completed phase, survives a WebProcess death ---- */
+var ACTIVE_OP = '';
+function markPhase(name) {
+  try { localStorage.setItem('v901_phase', ACTIVE_OP + ':' + name); } catch (e) {}
+}
+
+function resetAll() {
+  var ks = ['cur', 'done', 'res', 'run', 'phase'];
+  for (var i = 0; i < ks.length; i++) { try { localStorage.removeItem('v901_' + ks[i]); } catch (e) {} }
+}
+
+var SAVED = Array.prototype[Symbol.iterator];
+function restoreIter() { try { Array.prototype[Symbol.iterator] = SAVED; } catch (e) {} }
+
+/* ---------- instrumentation ---------- */
+var ITER_CALLS = 0;
+function countingIterator() {
+  var arr = this;
+  var orig = SAVED.call(arr);
+  var it = { next: function () { ITER_CALLS++; return orig.next(); } };
+  it[Symbol.iterator] = function () { return this; };
+  return it;
+}
+
+/* ---------- helpers ---------- */
+function mkStream() {
+  return new ReadableStream({
+    start: function () {},
+    pull: function () {},
+    cancel: function () {}
+  }, { highWaterMark: 0 });
+}
+function mkClosed() { return new ReadableStream({ start: function (c) { c.close(); } }); }
+function plainTee() { return mkClosed().tee(); }
+
+var INST = 0;         /* poisoned-iterator instances handed out */
+var IN_TRACE = false; /* re-entrancy guard: a beacon must never recurse into next() */
+function tbks(tag, body) {
+  if (IN_TRACE) return;
+  IN_TRACE = true;
+  try { bks(tag, body); } finally { IN_TRACE = false; }
+}
+
+function poison(k, objs, tag) {
+  return function () {
+    var i = 0;
+    var inst = ++INST;
+    var it = {
+      next: function () {
+        if (i >= k) {
+          if (DEEP && tag) tbks('ITER-DONE', 'tag=' + tag + ',inst=' + inst + ',calls=' + i);
+          return { done: true };
+        }
+        var v = objs[i % objs.length];
+        i++;
+        if (DEEP && tag) {
+          tbks('ITER-NEXT', 'tag=' + tag + ',inst=' + inst + ',call=' + i +
+               ',val=' + (v instanceof ReadableStream ? 'rs' : typeof v));
+        }
+        return { value: v, done: false };
+      }
+    };
+    it[Symbol.iterator] = function () { return this; };
+    return it;
+  };
+}
+
+function describe(z, objs) {
+  if (!z) return 'null';
+  var s = 'len=' + z.length;
+  s += ',t0=' + safeType(z[0]) + ',t1=' + safeType(z[1]);
+  s += ',i0=' + safeInst(z[0]) + ',i1=' + safeInst(z[1]);
+  s += ',l0=' + safeLocked(z[0]) + ',l1=' + safeLocked(z[1]);
+  if (objs) {
+    s += ',id0=' + (z[0] === objs[0]) + ',id1=' + (z[1] === objs[1]);
+  }
+  return s;
+}
+function safeType(v) { try { return typeof v; } catch (e) { return 'E'; } }
+function safeInst(v) { try { return v instanceof ReadableStream; } catch (e) { return 'E'; } }
+function safeLocked(v) { try { return String(v.locked); } catch (e) { return 'throw:' + (e && e.name); } }
+function errOf(e) { return e ? String(e.name || 'Error') + ':' + String(e.message || '').slice(0, 90) : 'none'; }
+
+/* ---------- ops ---------- */
+function opEnv() {
+  var f = [];
+  function has(pathExpr, fn) {
+    var name = pathExpr;
+    var ok = false;
+    try { ok = (fn !== undefined) ? !!fn : true; } catch (e) { ok = 'E'; }
+    f[f.length] = name + '=' + ok;
+  }
+  var g = window;
+  has('RS', typeof g.ReadableStream !== 'undefined');
+  has('RS.from', !!(g.ReadableStream && g.ReadableStream.from));
+  has('RS.prototype.asyncIterator', !!(g.ReadableStream && g.ReadableStream.prototype && g.ReadableStream.prototype[Symbol.asyncIterator]));
+  has('Promise.withResolvers', !!(g.Promise && g.Promise.withResolvers));
+  has('Object.groupBy', !!(g.Object && g.Object.groupBy));
+  has('Map.groupBy', !!(g.Map && g.Map.groupBy));
+  has('Array.fromAsync', !!(g.Array && g.Array.fromAsync));
+  has('URL.parse', !!(g.URL && g.URL.parse));
+  has('Set.union', !!(g.Set && g.Set.prototype && g.Set.prototype.union));
+  has('Iterator.prototype', !!(g.Iterator && g.Iterator.prototype));
+  has('structuredClone', typeof g.structuredClone === 'function');
+  has('AbortSignal.timeout', !!(g.AbortSignal && g.AbortSignal.timeout));
+  has('findLast', !!(g.Array && g.Array.prototype && g.Array.prototype.findLast));
+  has('toSorted', !!(g.Array && g.Array.prototype && g.Array.prototype.toSorted));
+  has('RegExp.escape', !!(g.RegExp && g.RegExp.escape));
+  has('Float16Array', typeof g.Float16Array !== 'undefined');
+  has('WeakRef', typeof g.WeakRef !== 'undefined');
+
+  var detail = 'ua=' + navigator.userAgent.slice(0, 70) +
+               ',teeLen=' + (ReadableStream.prototype.tee ? ReadableStream.prototype.tee.length : 'n/a') +
+               ',teeOwn=' + (Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'tee') ? 'yes' : 'no') +
+               ',' + f.join(',');
+  return { ok: true, detail: detail };
+}
+
+function opCnt() {
+  /* self-test the counter first */
+  restoreIter();
+  ITER_CALLS = 0;
+  Array.prototype[Symbol.iterator] = countingIterator;
+  var selfTest = 0;
+  try {
+    /* force real iteration through the prototype */
+    var arr = [10, 20, 30];
+    var out = [];
+    var it = arr[Symbol.iterator]();
+    var step;
+    while (!(step = it.next()).done) out[out.length] = step.value;
+    selfTest = ITER_CALLS;
+  } catch (e) { selfTest = 'ERR:' + errOf(e); }
+
+  /* now measure the tee window only */
+  ITER_CALLS = 0;
+  var ctorBefore = 0, teeBefore = 0, readerBefore = 0;
+  var z = null, err = 'none';
+  try {
+    var s = mkClosed();
+    ctorBefore = ITER_CALLS;              /* iterator use during construction */
+    z = s.tee();
+    teeBefore = ITER_CALLS - ctorBefore;  /* iterator use during tee()      */
+    var rd = z[0].getReader();
+    readerBefore = ITER_CALLS - ctorBefore - teeBefore;
+  } catch (e) { err = errOf(e); }
+  restoreIter();
+
+  var detail = 'selfTest=' + selfTest + ',ctor=' + (ctorBefore) +
+               ',tee=' + teeBefore + ',getReader=' + readerBefore +
+               ',err=' + err + ',' + describe(z);
+  return { ok: true, detail: detail, verdict: (selfTest === 0 ? 'INSTRUMENT-BROKEN' : (teeBefore === 0 ? 'ITERATOR-NOT-USED' : 'ITERATOR-USED')) };
+}
+
+function opCnt5() {
+  var tee = [], selfs = [];
+  for (var i = 0; i < 5; i++) {
+    var r = opCnt();
+    var m = /tee=([^,]+)/.exec(r.detail || '');
+    var sm = /selfTest=([^,]+)/.exec(r.detail || '');
+    tee[tee.length] = m ? m[1] : '?';
+    selfs[selfs.length] = sm ? sm[1] : '?';
+  }
+  var t = tee.join('/');
+  return {
+    ok: true,
+    detail: 'runs=5,tee=' + t + ',selfTest=' + selfs.join('/'),
+    verdict: (t === '0/0/0/0/0' ? 'ITERATOR-NOT-USED' : 'ITERATOR-USED')
+  };
+}
+
+function opPlain(n) {
+  var ok = 0, bad = 0, lens = '';
+  for (var i = 0; i < n; i++) {
+    try {
+      var z = plainTee();
+      if (z && z.length === 2 && z[0] instanceof ReadableStream && z[1] instanceof ReadableStream) ok++;
+      else bad++;
+      lens += (i === 0 ? '' : '/') + (z ? z.length : 'null');
+      try { z[0].cancel(); z[1].cancel(); } catch (e) {}
+    } catch (e) { bad++; }
+  }
+  return { ok: true, detail: 'n=' + n + ',ok=' + ok + ',bad=' + bad + ',lens=' + lens };
+}
+
+function opPoison(kind, k) {
+  var objs = [];
+  var t = (kind === 'obj') ? 'obj' : 'rs';
+
+  markPhase('build-values');
+  for (var i = 0; i < k; i++) {
+    if (t === 'obj') objs[i] = { fake: i };
+    else objs[i] = mkStream();
+  }
+  var tag = 'k' + k + t;
+  var z = null, err = 'none';
+
+  /* Build the stream BEFORE poisoning: its constructor is measured at 0 iterator
+   * calls, so this does not contaminate the tee() window. */
+  var s = mkClosed();
+
+  /* PRE-TEE is sent before installing the poison, so the beacon itself cannot
+   * consume the injected iterator. Nothing else runs between install and tee(). */
+  markPhase('install-iterator');
+  bks('PRE-TEE', 'tag=' + tag + ',phase=install-iterator,deep=' + DEEP + ',t0=' + Date.now());
+
+  Array.prototype[Symbol.iterator] = poison(k, objs, tag);
+
+  markPhase('tee-call');
+  var t0 = Date.now();
+  try {
+    z = s.tee();
+    markPhase('tee-returned');
+  } catch (e) {
+    markPhase('tee-threw');
+    err = errOf(e);
+  }
+  var ms = Date.now() - t0;
+
+  /* Restore first, then beacon: keeps POST-TEE clean of injected iteration. */
+  markPhase('restore-iterator');
+  restoreIter();
+  bks('POST-TEE', 'tag=' + tag + ',ms=' + ms + ',returned=' + (z !== null) +
+      ',retType=' + (z === null ? 'null' : typeof z) +
+      ',len=' + (z ? z.length : 'null') + ',err=' + err);
+
+  markPhase('describe-result');
+  var d = describe(z, objs);
+  return {
+    ok: true,
+    detail: 'k=' + k + ',type=' + t + ',ms=' + ms + ',err=' + err + ',' + d,
+    crashedGuess: (z === null && err === 'none')
+  };
+}
+
+function opPre() {
+  var z = null, err = 'none';
+  markPhase('pre-install');
+  Array.prototype[Symbol.iterator] = poison(1, [{ fake: 1 }]);
+  var installed = (Array.prototype[Symbol.iterator] !== SAVED);
+  markPhase('pre-restore');
+  restoreIter();
+  var restored = (Array.prototype[Symbol.iterator] === SAVED);
+  markPhase('pre-tee-call');
+  try {
+    z = plainTee();
+    markPhase('pre-tee-returned');
+  } catch (e) {
+    markPhase('pre-tee-threw');
+    err = errOf(e);
+  }
+  markPhase('pre-describe');
+  return { ok: true, detail: 'installed=' + installed + ',restoredBeforeTee=' + restored + ',err=' + err + ',' + describe(z) };
+}
+
+/* ---------- runner ---------- */
+var SEQUENCE = ['env', 'cnt', 'cnt5', 'ctl', 'n1o', 'n1o2', 'n1s', 'n2o', 'n2s', 'n3o', 'n3s', 'pre'];
+
+function appendRes(s) {
+  var r = lsGet('res') || '';
+  lsSet('res', r + s + ';');
+}
+function isDone(op) {
+  var d = lsGet('done') || ';';
+  return d.indexOf(';' + op + ';') >= 0;
+}
+function markDone(op) {
+  var d = lsGet('done') || ';';
+  if (d.indexOf(';' + op + ';') < 0) lsSet('done', d + op + ';');
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function render() {
+  var r = lsGet('res') || '';
+  var rows = r.split(';');
+  var html = '<table><tr><th>op</th><th>result</th></tr>';
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i]) continue;
+    var p = rows[i].split('|');
+    var cls = (p[1] === 'CRASH') ? 'crash' : 'ok';
+    html += '<tr><td>' + esc(p[0]) + '</td><td class="' + cls + '">' + esc(p[1]) + ' ' + esc(p[2] || '') + '</td></tr>';
+  }
+  html += '</table>';
+  document.getElementById('tbl').innerHTML = html;
+  say('--- recorded so far ---');
+  say(r);
+}
+
+function runOp(op) {
+  ACTIVE_OP = op;
+  markPhase('runOp-enter');
+
+  var res;
+  try {
+    if (op === 'env') res = opEnv();
+    else if (op === 'cnt') res = opCnt();
+    else if (op === 'cnt5') res = opCnt5();
+    else if (op === 'ctl') res = opPlain(5);
+    else if (op === 'n1o') res = opPoison('obj', 1);
+    else if (op === 'n1o2') res = opPoison('obj', 1);
+    else if (op === 'n1s') res = opPoison('rs', 1);
+    else if (op === 'n2o') res = opPoison('obj', 2);
+    else if (op === 'n2s') res = opPoison('rs', 2);
+    else if (op === 'n3o') res = opPoison('obj', 3);
+    else if (op === 'n3s') res = opPoison('rs', 3);
+    else if (op === 'pre') res = opPre();
+    else res = { ok: false, detail: 'unknown-op' };
+  } catch (e) {
+    res = { ok: false, detail: 'THROW:' + errOf(e) };
+  }
+  restoreIter();
+  return res;
+}
+
+function nextOp() {
+  for (var i = 0; i < SEQUENCE.length; i++) {
+    var op = SEQUENCE[i];
+    if (!isDone(op)) return op;
+  }
+  return null;
+}
+
+function main() {
+  var q = location.search;
+
+  if (q.indexOf('reset=1') >= 0) {
+    resetAll();
+    bks('RESET', 'cleared');
+    say('cleared. reopen with ?op=auto');
+    render();
+    return;
+  }
+
+  /* crash detection: an op was marked 'cur' but never completed */
+  var curRaw = lsGet('cur');
+  if (curRaw) {
+    var curOp = String(curRaw).split('@')[0];
+    var prevPhase = lsGet('phase') || 'unknown';
+    appendRes(curOp + '|CRASH|phase=' + prevPhase);
+    markDone(curOp);
+    lsSet('cur', '');
+    lsSet('phase', '');
+    bks('CRASH-DETECTED', 'op=' + curOp + ',phase=' + prevPhase +
+        ',startedBy=' + curRaw + ',thisBoot=' + BOOTID);
+    say('previous op stopped at: ' + prevPhase);
+  }
+
+  var m = /[?&]op=([^&]+)/.exec(q);
+  var op = m ? decodeURIComponent(m[1]) : '';
+  var auto = (op === 'auto' || op === '');
+
+  if (auto) {
+    op = nextOp();
+    if (!op) {
+      bks('FINAL', 'run=' + RUNID + ',boot=' + BOOTID + ',res=' + (lsGet('res') || '').slice(0, 380));
+      say('ALL OPS DONE.');
+      render();
+      return;
+    }
+  }
+
+  bks('BOOT', 'run=' + RUNID + ',boot=' + BOOTID + ',op=' + op + ',auto=' + auto +
+      ',ua=' + navigator.userAgent.slice(0, 60));
+  bks('START', 'op=' + op + ',auto=' + auto + ',t0=' + Date.now());
+  say('running op: ' + op + ' run=' + RUNID + ' boot=' + BOOTID);
+
+  /* mark BEFORE running: this is what survives a crash */
+  lsSet('cur', op + '@' + BOOTID + '@' + Date.now());
+  lsSet('phase', op + ':starting');
+
+  var tStart = Date.now();
+  var r = runOp(op);
+  var ms = Date.now() - tStart;
+  var tag = (r.ok === false) ? 'THROW' : (r.crashedGuess ? 'NO-RETURN' : 'OK');
+  appendRes(op + '|' + tag + '|' + (r.detail || ''));
+  markDone(op);
+  lsSet('cur', '');
+  lsSet('phase', '');
+
+  bks('DONE', 'op=' + op + ',tag=' + tag + ',ms=' + ms + ',detail=' + (r.detail || ''));
+  say('result: ' + tag + ' ' + (r.detail || ''));
+  render();
+
+  if (auto) {
+    setTimeout(function () {
+      location.href = SEEK + '?op=auto&r=' + Date.now();
+    }, 600);
+  }
+}
+
+try { main(); } catch (e) { bks('FATAL', errOf(e)); say('FATAL ' + errOf(e)); }
+</script>
+</body>
+</html>

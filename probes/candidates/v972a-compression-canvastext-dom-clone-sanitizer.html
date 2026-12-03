@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V972A CompressionStream/CanvasText/DOM-clone/insertAdjacent/Sanitizer gates (A)</title>
+</head><body>
+<pre id="out">V972A - blind exploratory: CompressionStream/DecompressionStream gate+stress; Canvas measureText/fillText/isPointInPath; DOMImplementation/cloneNode deep; insertAdjacentHTML/outerHTML; Sanitizer/TrustedTypes gates. Step-beaconed.</pre>
+<canvas id="cv" width="64" height="32" style="position:absolute;left:-9999px"></canvas>
+<div id="host"><div id="r"><span class="x">a<b>b</b></span></div></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), cv=document.getElementById('cv'), host=document.getElementById('host');
+  var ctx=null; try{ ctx=cv.getContext('2d'); }catch(e){}
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V972A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; CS='+('CompressionStream' in self)+' DS='+('DecompressionStream' in self)+' Sanitizer='+('Sanitizer' in self)+' TT='+('trustedTypes' in self)+' ctx='+!!ctx);
+
+  /* S1: CompressionStream/DecompressionStream */
+  bks('S1-PRE','CompressionStream');
+  try{
+    if(!('CompressionStream' in self) || !('DecompressionStream' in self) || !('ReadableStream' in self)){ bks('S1-SKIP','no'); s2(); }
+    else {
+      var data=(new TextEncoder()).encode('hello hello hello hello hello');
+      var rs=new ReadableStream({start:function(c){ c.enqueue(data); c.close(); }});
+      var comp=rs.pipeThrough(new CompressionStream('gzip'));
+      var rdr=comp.getReader(); var chunks=[]; var len=0;
+      (function pump(){ rdr.read().then(function(r){
+        if(r.done){
+          // decompress
+          var all=new Uint8Array(len); var off=0; for(var i=0;i<chunks.length;i++){ all.set(chunks[i],off); off+=chunks[i].length; }
+          var rs2=new ReadableStream({start:function(c){ c.enqueue(all); c.close(); }});
+          var dec=rs2.pipeThrough(new DecompressionStream('gzip'));
+          var rdr2=dec.getReader(); var dl=0;
+          (function p2(){ rdr2.read().then(function(r2){
+            if(r2.done){ bks('S1-OK','in='+data.length+' gz='+len+' out='+dl); s2(); return; }
+            dl+=r2.value.length; p2();
+          }).catch(function(e){ bks('S1-THROW','dec:'+err(e)); s2(); }); })();
+          return;
+        }
+        chunks.push(r.value); len+=r.value.length; pump();
+      }).catch(function(e){ bks('S1-THROW',err(e)); s2(); }); })();
+      return;
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+  s2();
+
+  function s2(){
+    /* S2: Canvas text/measureText/isPointInPath */
+    bks('S2-PRE','Canvas text/measureText/isPointInPath');
+    try{
+      if(!ctx){ bks('S2-SKIP','no ctx'); s3(); }
+      else {
+        ctx.font='12px monospace'; ctx.fillText('Test',0,12);
+        var m=ctx.measureText('Test');
+        ctx.beginPath(); ctx.rect(5,5,20,20);
+        var ip=ctx.isPointInPath(10,10);
+        var ips=ctx.isPointInStroke?ctx.isPointInStroke(5,5):'na';
+        bks('S2-OK','w='+Math.round(m.width)+' ip='+ip+' ips='+ips);
+        s3();
+      }
+    }catch(e){ bks('S2-THROW',err(e)); s3(); }
+  }
+
+  function s3(){
+    /* S3: DOMImplementation + cloneNode deep + createHTMLDocument */
+    bks('S3-PRE','DOMImplementation/cloneNode');
+    try{
+      var info=[];
+      var r=document.getElementById('r');
+      var c1=r.cloneNode(true), c2=r.cloneNode(false);
+      info.push('deep='+ (c1.querySelectorAll('b').length)+' shallow='+ (c2.childNodes.length));
+      if(document.implementation && document.implementation.createHTMLDocument){ var d=document.implementation.createHTMLDocument('v972a'); info.push('htmldoc='+!!d.body); }
+      if(document.implementation && document.implementation.createDocument){ try{ var xd=document.implementation.createDocument(null,'root',null); info.push('xdoc='+!!xd.documentElement); }catch(e){} }
+      bks('S3-OK',info.join(' '));
+    }catch(e){ bks('S3-THROW',err(e)); }
+    s4();
+  }
+
+  function s4(){
+    /* S4: insertAdjacentHTML/outerHTML/innerHTML churn */
+    bks('S4-PRE','insertAdjacentHTML/outerHTML');
+    try{
+      var d=document.createElement('div'); host.appendChild(d);
+      d.insertAdjacentHTML('beforeend','<span>x</span>');
+      d.insertAdjacentHTML('afterbegin','<b>y</b>');
+      d.innerHTML='<i>z</i><i>w</i>';
+      var d2=document.createElement('div'); host.appendChild(d2);
+      d2.outerHTML='<section id="v972s"><em>o</em></section>';
+      var ok=!!document.getElementById('v972s');
+      d.remove(); var s=document.getElementById('v972s'); if(s) s.remove();
+      bks('S4-OK','outer='+ok+' ch='+1);
+    }catch(e){ bks('S4-THROW',err(e)); }
+    s5();
+  }
+
+  function s5(){
+    /* S5: Sanitizer API / Trusted Types gates */
+    bks('S5-PRE','Sanitizer/TrustedTypes gates');
+    try{
+      var info=[];
+      info.push('Sanitizer='+('Sanitizer' in self));
+      info.push('TT='+('trustedTypes' in self));
+      if('Sanitizer' in self){ try{ var san=new Sanitizer(); info.push('san=ok'); }catch(e){ info.push('san='+err(e)); } }
+      if('Element' in Element.prototype && 'setHTML' in Element.prototype){ info.push('setHTML=1'); }
+      bks('S5-OK',info.join(' '));
+    }catch(e){ bks('S5-THROW',err(e)); }
+    s6();
+  }
+
+  function s6(){
+    /* S6: NodeIterator on fresh doc fragment / comment/processing instruction */
+    bks('S6-PRE','Node types/comment/PI');
+    try{
+      var f=document.createDocumentFragment();
+      f.appendChild(document.createTextNode('t'));
+      f.appendChild(document.createComment('c'));
+      try{ f.appendChild(document.createProcessingInstruction('x','y')); }catch(e){}
+      var tw=document.createTreeWalker(f, NodeFilter.SHOW_ALL, null);
+      var n=0; while(tw.nextNode()) n++;
+      bks('S6-OK','tw='+n);
+    }catch(e){ bks('S6-THROW',err(e)); }
+    bks('DONE','complete');
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V972A-DONE')<0) bks('DONE','timeout-safety'); }catch(e){} }, 6000);
+})();
+</script></body></html>

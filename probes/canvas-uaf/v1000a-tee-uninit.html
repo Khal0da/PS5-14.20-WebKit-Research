@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V1000A ReadableStream.tee() iterator-short return probe</title>
+</head><body>
+<pre id="out">V1000A - ReadableStream.tee() with overridden Array iterator returning fewer elements (p430-inspired). Probes for crash vs observable behavior. Step-beaconed.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+  var RUN = qs('cb', '1000a');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  function bk(tag, msg){ var body=String(msg==null?'':msg).slice(0,1200); say(tag+'|'+body); try{ var im=new Image(); im.src='/beacon/'+encodeURIComponent(tag)+'?d='+encodeURIComponent(body)+'&t='+Date.now()+'&s=1&run='+encodeURIComponent(RUN); }catch(e){} }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,180)):String(e); }
+
+  bk('BOOT','v1000a tee-uninit probe run='+RUN);
+  bk('CAPS', JSON.stringify({RS:!!self.ReadableStream, symIter:!!(Array.prototype && Array.prototype[Symbol.iterator])}));
+
+  var origIter = Array.prototype[Symbol.iterator];
+
+  function makeRS(label){
+    return new ReadableStream({ start: function(c){ try{ c.enqueue(label); c.close(); }catch(e){} } });
+  }
+
+  function describeBranches(branches){
+    var info = {len: branches?branches.length:'null'};
+    try{ info.t0 = branches && branches[0] ? (branches[0].constructor ? branches[0].constructor.name : typeof branches[0]) : String(branches&&branches[0]); }catch(e){ info.t0='err:'+err(e); }
+    try{ info.t1 = branches && branches[1] ? (branches[1].constructor ? branches[1].constructor.name : typeof branches[1]) : String(branches&&branches[1]); }catch(e){ info.t1='err:'+err(e); }
+    return info;
+  }
+
+  // Test A: detect if tee consults Array iterator on its internal result
+  try{
+    bk('A-PRE','detect iterator interception on tee result array');
+    var rsA = makeRS('A');
+    var calls=[];
+    Array.prototype[Symbol.iterator] = function(){
+      var self=this;
+      var rec={isArr:Array.isArray(self), len:self?self.length:null};
+      try{
+        if(Array.isArray(self) && self.length===2){
+          var t0='?',t1='?';
+          try{ t0 = self[0] && self[0].constructor ? self[0].constructor.name : typeof self[0]; }catch(e){}
+          try{ t1 = self[1] && self[1].constructor ? self[1].constructor.name : typeof self[1]; }catch(e){}
+          rec.t=[t0,t1];
+        }
+      }catch(e){ rec.e=err(e); }
+      calls.push(rec);
+      return origIter.apply(this, arguments);
+    };
+    var brA = rsA.tee();
+    Array.prototype[Symbol.iterator] = origIter;
+    bk('A-OK', JSON.stringify({branches:describeBranches(brA), calls:calls.slice(0,12), count:calls.length}));
+  }catch(e){
+    try{ Array.prototype[Symbol.iterator] = origIter; }catch(_){}
+    bk('A-ERR', err(e));
+  }
+
+  // Helper to run short-return test safely-ish with timeout beacon
+  function testShort(name, returnCount){
+    try{
+      bk(name+'-PRE','returnCount='+returnCount);
+      var rs = makeRS(name);
+      var intercepted=false;
+      Array.prototype[Symbol.iterator] = function(){
+        var self=this;
+        if(Array.isArray(self) && self.length===2){
+          var looksLikeTee=false;
+          try{
+            // heuristic: tee returns array of two stream-like objects (often plain internal objects/ReadableStream depending impl)
+            looksLikeTee = (self[0] && typeof self[0]==='object') && (self[1] && typeof self[1]==='object');
+          }catch(e){}
+          if(looksLikeTee){
+            intercepted=true;
+            var items=[];
+            for(var i=0;i<returnCount && i<self.length;i++) items.push(self[i]);
+            var idx=0;
+            return { next: function(){ if(idx<items.length) return {value:items[idx++], done:false}; return {done:true}; } };
+          }
+        }
+        return origIter.apply(this, arguments);
+      };
+      var br = rs.tee();
+      Array.prototype[Symbol.iterator] = origIter;
+      bk(name+'-OK', JSON.stringify({intercepted:intercepted, branches:describeBranches(br)}));
+      // probe branch 1 lightly if present
+      if(br && br[1]){
+        try{
+          if(typeof br[1].getReader === 'function'){
+            var reader = br[1].getReader();
+            bk(name+'-R1', 'getReader ok type='+ (reader&&reader.constructor?reader.constructor.name:typeof reader));
+            try{
+              var p = reader.read();
+              if(p && typeof p.then === 'function'){
+                p.then(function(r){ bk(name+'-READ', JSON.stringify({done:!!r.done, hasVal:(r&&'value' in r)})); }).catch(function(e){ bk(name+'-READERR', err(e)); });
+              } else {
+                bk(name+'-READSYNC', String(p));
+              }
+            }catch(e){ bk(name+'-READTHROW', err(e)); }
+          } else {
+            bk(name+'-R1', 'no getReader');
+          }
+        }catch(e){ bk(name+'-R1ERR', err(e)); }
+      }
+    }catch(e){
+      try{ Array.prototype[Symbol.iterator] = origIter; }catch(_){}
+      bk(name+'-ERR', JSON.stringify({msg:err(e)}));
+    }
+  }
+
+  setTimeout(function(){ testShort('B', 1); }, 30);
+  setTimeout(function(){ testShort('C', 0); }, 120);
+  setTimeout(function(){
+    // restore and finish
+    try{ Array.prototype[Symbol.iterator] = origIter; }catch(_){}
+    bk('SUMMARY','done');
+    bk('VERDICT','TEE_PROBE_COMPLETE');
+    bk('DONE','complete');
+  }, 1200);
+
+})();
+</script></body></html>

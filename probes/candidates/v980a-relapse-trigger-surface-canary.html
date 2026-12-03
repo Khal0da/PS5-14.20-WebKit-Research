@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V980A Relapse browser-stage trigger-surface canary (14.20 reachability, A)</title>
+</head><body>
+<pre id="out">V980A - Relapse (ntfargo, 7.00-13.60) browser-stage *trigger-surface* reachability canary for 14.20. SAFE / NON-WEAPONIZED: no fake headers, no pointer spray, no address extraction, no view redirection, no corruption primitives. Tests benign behavior of surfaces Relapse chains (history structured-clone graph identity, MessageChannel transfer neuter, coarse scope-leak-pattern reachability). Step-beaconed (*-PRE no result = crash).</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V980A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+  window.onerror=function(m,s,l){ bks('ERR','onerror:'+String(m)+'@'+l); };
+
+  bks('S0-PRE','gates');
+  var hasHist=!!(self.history && typeof history.replaceState==='function');
+  var hasMC=!!self.MessageChannel;
+  var hasBI=(typeof BigInt==='function');
+  var hasSym=!!self.Symbol;
+  var hasProxy=(typeof Proxy==='function');
+  bks('S0-OK','history='+hasHist+' MC='+hasMC+' BigInt='+hasBI+' Symbol='+hasSym+' Proxy='+hasProxy+' ua='+String(navigator.userAgent||'').slice(0,110));
+
+  var n=0;
+  function next(){ n++; try{ step(n); }catch(e){ bks('STEP-ERR','n='+n+' '+err(e)); done('step-err'); } }
+  function step(k){
+    if(k===1) return s1();
+    if(k===2) return s2();
+    if(k===3) return s3();
+    done('complete');
+  }
+
+  /* S1: benign history.replaceState/state structured-clone graph - verify duplicate identity preserved.
+     Relapse relied on a mismatch/corruption at DUPLICATE_INDEX after grooming; here we do NO groom/spray
+     and only check correct-clone invariants (identity preserved, types intact). */
+  function s1(){
+    bks('S1-PRE','history graph clone identity (benign, no groom)');
+    if(!hasHist){ bks('S1-SKIP','no history.replaceState'); next(); return; }
+    var prev=null;
+    try{ prev=history.state; }catch(e){}
+    try{
+      var ref={ marker: 0x51515151 };
+      var CONTROL=0xffff, DUP=2;
+      var filler=new Array(4096);
+      var pos=0;
+      if(hasBI){ var huge=1n<<40n; for(var i=0;i<4 && pos<filler.length;i++) filler[pos++]=huge+BigInt(i); }
+      while(pos<filler.length) filler[pos++]={k:pos};
+      var outer=new Array(CONTROL+1);
+      outer[0]=filler; outer[1]=ref; outer[DUP]=ref; outer[CONTROL]=-64000;
+      bks('S1-STORE','len='+outer.length+' dupRefsSame='+(outer[1]===outer[2]));
+      history.replaceState(outer,'');
+      var st=history.state;
+      var okLen = st && st.length===CONTROL+1;
+      var okDup = st && (st[1]===st[DUP]);
+      var okCtrl = st && (st[CONTROL]=== -64000);
+      var okRefObj = st && st[1] && (st[1].marker===0x51515151);
+      var okFill = st && st[0] && st[0].length===4096;
+      bks('S1-RES','okLen='+okLen+' okDup='+okDup+' okCtrl='+okCtrl+' okRefObj='+okRefObj+' okFill='+okFill);
+      try{ history.replaceState(prev,''); }catch(e2){}
+    }catch(e){ bks('S1-THROW',err(e)); try{ history.replaceState(prev,''); }catch(e2){} }
+    bks('S1-OK','done');
+    next();
+  }
+
+  /* S2: MessageChannel closed-port + ArrayBuffer transfer neuter (groom-adjacent surface, SAFE) */
+  function s2(){
+    bks('S2-PRE','MessageChannel closed-port + AB transfer neuter');
+    if(!hasMC){ bks('S2-SKIP','no MessageChannel'); next(); return; }
+    try{
+      var ch=new MessageChannel();
+      ch.port1.close(); ch.port2.close();
+      bks('S2-CASE','postMessage-to-closed+transfer');
+      try{
+        var slab=new ArrayBuffer(0x10000);
+        ch.port1.postMessage(0,[slab]);
+        bks('S2-RES','slab det='+(slab.byteLength===0?'y':'n')+' bl='+slab.byteLength);
+      }catch(e){ bks('S2-THROW','closed-xfer '+err(e)); }
+      bks('S2-CASE','multi-transfer-to-closed');
+      try{
+        var a=new ArrayBuffer(0x2000), b=new ArrayBuffer(0x2000);
+        ch.port1.postMessage(0,[a,b]);
+        bks('S2-RES','a='+a.byteLength+' b='+b.byteLength);
+      }catch(e){ bks('S2-THROW','multi '+err(e)); }
+    }catch(e){ bks('S2-ERR',err(e)); }
+    bks('S2-OK','done');
+    next();
+  }
+
+  /* S3: coarse scope-leak-pattern reachability (super.foo/Proxy receiver) - NO address extraction. */
+  function s3(){
+    bks('S3-PRE','coarse scope-leak-pattern reachability (no addr extraction)');
+    try{
+      function leakScopeObject(){
+        function Leaker(){}
+        Leaker.prototype.leak=function leak(){ return this.__p; };
+        // emulate super.foo receiver capture pattern coarsely via Proxy prototype get receiver
+        try{
+          class Leaker2 { leak(){ return super.foo; } }
+          Leaker2.prototype.__proto__ = new Proxy({}, { get: function(target, prop, receiver){ return receiver; } });
+          var f = Leaker2.prototype.leak;
+          var r = (function(){ return f(); })();
+          return r;
+        }catch(e){ return {__err:err(e)}; }
+      }
+      bks('S3-CASE','leakScopeObject');
+      var r=leakScopeObject();
+      if(r && r.__err){ bks('S3-THROW','scope '+r.__err); }
+      else {
+        var t=typeof r;
+        var isObj=(r!==null && (t==='object'||t==='function'));
+        // report only coarse shape; never dump/parse as addresses
+        bks('S3-RES','type='+t+' isObj='+isObj+' null='+(r===null)+' undef='+(r===undefined));
+      }
+    }catch(e){ bks('S3-THROW',err(e)); }
+    bks('S3-OK','done');
+    next();
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V980A-DONE')<0) done('timeout-safety'); }catch(e){} }, 12000);
+  next();
+})();
+</script></body></html>

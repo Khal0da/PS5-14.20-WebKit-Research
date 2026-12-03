@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V826 - Minimal BOOT/READY/DONE (Error Handler Test)</title>
+<style>
+  body { background:#0b0e14; color:#d7e0ea; font-family:ui-monospace,Menlo,monospace; padding:14px; }
+  h1 { color:#58a6ff; font-size:16px; margin:0 0 6px; }
+  p { color:#8b949e; font-size:12px; margin:4px 0 12px; }
+  pre { font-size:12px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>V826 - Minimal BOOT/READY/DONE (Error Handler Test)</h1>
+<p>Minimal diagnostic. BOOT -> READY -> OK_RS -> DONE. No tee/groom/poison. Error handler active.</p>
+<pre id="out">starting...</pre>
+<script>
+'use strict';
+var O = document.getElementById('out');
+function bks(tag, body) {
+  O.textContent += '\n' + tag + ' ' + String(body).slice(0, 120);
+  var u = '/beacon/V826-' + tag + '?d=' + encodeURIComponent(String(body).slice(0, 400)) + '&t=' + Date.now() + '&s=1';
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); }
+  catch (e) { try { var i = new Image(); i.src = u; } catch (e2) {} }
+}
+window.onerror = function (msg, src, line, col, err) { bks('ERROR', 'msg=' + msg + ',src=' + src + ',line=' + line + ',col=' + col); return false; };
+window.addEventListener('unhandledrejection', function (e) { bks('ERROR', 'rej=' + String((e && e.reason) || e)); });
+bks('BOOT', 'v826-it=1');
+bks('READY', 'streams=ok');
+if (typeof ReadableStream === 'undefined') { bks('ABORT', 'noRS'); }
+else { bks('OK_RS', 'rs=1'); }
+bks('DONE', 'it=1,done=1');
+</script>
+</body>
+</html>

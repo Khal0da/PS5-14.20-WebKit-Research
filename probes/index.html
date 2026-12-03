@@ -1,0 +1,222 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>PS5 14.20 - Probe Menu</title>
+<style>
+  body { background:#090b10; color:#e6edf3; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; padding:16px; }
+  h1 { color:#58a6ff; font-size:18px; margin-bottom:6px; }
+  p.sub { color:#8b949e; font-size:12px; margin-bottom:18px; }
+  h2 { color:#39c5bb; font-size:14px; margin-top:22px; margin-bottom:8px; }
+  a { color:#3fb950; text-decoration:none; display:block; padding:10px 0; border-bottom:1px solid #21262d; font-size:15px; }
+  a:hover { color:#58a6ff; }
+  .note { color:#8b949e; font-size:12px; margin:8px 0; line-height:1.55; }
+  .inline { display:inline; border:0; padding:0; font-size:12px; }
+  code { color:#c9d1d9; background:#21262d; padding:2px 6px; border-radius:4px; }
+  .warn { border-left:3px solid #d29922; padding-left:8px; }
+  .stop { border-left:3px solid #f85149; padding-left:8px; }
+  .pri { color:#f0883e; font-weight:bold; }
+</style>
+</head>
+<body>
+<h1>PS5 14.20 - Probe Menu</h1>
+<p class="sub">Tunnel: ps5.mutaqan.com &#183; Firmware 14.20 diagnostics (base)</p>
+
+<h2>&#9654; V990 — مسح «شاغل ناجٍ» من الذيل (أولوية 2) — <b>مكتمل/سلبي</b> (مرجع)</h2>
+<p class="note stop"><b>V990 — نتيجة نهائية (1357 beacon، 2026-11-12→13):</b> اكتمل المسح لكل العائلات المستهدفة. لم يُرصد أي ناجٍ غير <code>face</code> ولا أثر أمني إضافي. النتائج (ENTER/SURVIVED/CRASH): <code>cssss</code> 5/0/5، <code>abort</code> 5/0/5، <code>msgch</code> 5/0/5، <code>textenc</code> 5/0/5، <code>textdec</code> 5/0/5، <code>headers</code> 11/0/6 (6/6 موجّه)، <code>url</code> 6/0/6، <code>domrect</code> 6/0/6، <code>blob</code> 7/0/6، <code>span</code> 6/0/6، <code>textnode</code> 6/0/6. الضوابط متوقعة (<code>face</code> نجاة، <code>none</code> كراش دائمًا).</p>
+<p class="note warn"><b>محدودية منهجية:</b> V990 يقيس نجاة بوابات الذيل فقط ولا يثبت تطابق منطقة/فئة التخصيص أو التقاط نفس الفتحة؛ السلبية تعني عدم تحقق بوابات الذيل بهذا الرش ولا تُعد برهان استحالة. مع استنفاد تصعيد المستهلكين (V981,V987–V989) تُستنتَج بدائية المسار FontFace/CSSFontFace-only كـ<b>State Oracle منطقي/CSSOM فقط</b> (قلب <code>m_status</code>) دون ادعاء تصعيد.</p>
+
+<a href="candidates/v971a-intl-url-file-xml-canvaspath-media.html?reset=1"><span class="pri">H15.</span> V971a [cand] — Intl/URL/File/XML/CanvasPath/media canary (beacon)</a>
+<a href="candidates/v972a-compression-canvastext-dom-clone-sanitizer.html?reset=1"><span class="pri">H14.</span> V972a [cand] — Compression/CanvasText/DOM clone/sanitizer canary (beacon)</a>
+<a href="candidates/v973a-domtoken-attrs-selectors-shadow-abort.html?reset=1"><span class="pri">H13.</span> V973a [cand] — DOMTokenList/attrs/selectors/shadow/Abort canary (beacon)</a>
+<a href="candidates/v974a-rab-transfer-promise-groupby-ric-layer.html?reset=1"><span class="pri">H12.</span> V974a [cand] — RAB transfer/Promise.try/groupBy/ric layer canary (beacon)</a>
+<a href="candidates/v975a-cve40776-audioworklet-gate.html?reset=1"><span class="pri">H11.</span> V975a [cand] — AudioWorklet gate/reachability canary (beacon)</a>
+<a href="candidates/v976a-streams-from-byob-consumers.html?reset=1"><span class="pri">H10.</span> V976a [cand] — ReadableStream.from / BYOB / consumers edges canary (beacon)</a>
+<a href="candidates/v977a-streams-consumer-misuse-v954a.html?reset=1"><span class="pri">H9.</span> V977a [cand] — Streams consumer misuse canary (beacon)</a>
+<a href="candidates/v980a-relapse-trigger-surface-canary.html?reset=1"><span class="pri">H8.</span> V980a [cand] — Relapse trigger surface canary (beacon)</a>
+<a href="candidates/v981b-clone-deserializer-pool-shapes.html?reset=1"><span class="pri">H7.</span> V981b [cand] — structuredClone deserializer pool shapes canary (beacon)</a>
+<a href="candidates/v979a-structured-clone-canary.html?reset=1"><span class="pri">H6.</span> V979a [cand] — structuredClone canary (beacon)</a>
+<a href="candidates/v978a-clone-transfer-rab-worker-edges.html?reset=1"><span class="pri">H5.</span> V978a [cand] — structuredClone/transfer/RAB/worker edges canary (beacon)</a>
+<a href="candidates/v982a-decompressionstream-edges.html?reset=1"><span class="pri">H4.</span> V982a [cand] — (De)CompressionStream edge/malformed input canary (beacon)</a>
+<a href="candidates/v984a-createimagebitmap-edges.html?reset=1"><span class="pri">H3.</span> V984a [cand] — createImageBitmap/ImageBitmap edges + transfer canary (beacon)</a>
+<a href="candidates/v983a-fontface-ab-parse-edges.html?reset=1"><span class="pri">H2.</span> V983a [cand] — FontFace ArrayBuffer/bytes parse edge canary (beacon)</a>
+<a href="canvas-uaf/v990-fontface-survivor-sweep.html?reset=1&cb=990"><span class="pri">•</span> V990 [RESET+RUN] — تدوير تلقائي (مرجع)</a>
+<a href="canvas-uaf/v990-fontface-survivor-sweep.html?mode=face&reset=1&cb=990"><span class="pri">•</span> V990 [face] — تحكم (نجاة متوقعة)</a>
+<a href="canvas-uaf/v990-fontface-survivor-sweep.html?mode=none&reset=1&cb=990"><span class="pri">•</span> V990 [none] — تحكم (كراش متوقع)</a>
+<a href="canvas-uaf/v990-fontface-survivor-sweep.html?op=auto&maxloads=12&cb=990"><span class="pri">•</span> V990 [RESUME — بدون reset]</a>
+
+
+
+<h2>&#9654; ACTIVE: Info Leak Scan (Path 3)</h2>
+<p class="note warn"><b>الهدف:</b> بحث عن uninit/OOB read أو تسريب pointers على 14.20 (بديل لمسار CSSFontFace المغلق عملياً). ابدأ بـ ImageBitmap/ImageData paths.</p>
+<a href="canvas-uaf/v996-leakscan.html?reset=1&cb=996a"><span class="pri">A.</span> V996a [leakscan] — createImageData/getImageData/WebGL caps + ptr-pattern scan</a>
+<a href="canvas-uaf/v997a-imagebitmap-leakscan.html?reset=1&cb=997a"><span class="pri">B.</span> V997a [leakscan] — createImageBitmap/ImageBitmap paths + ptr-pattern scan (beacon)</a>
+<a href="canvas-uaf/v997b-putimagedata-draw-leakscan.html?reset=1&cb=997b"><span class="pri">C.</span> V997b [leakscan] — putImageData (full/dirty/offset) + drawImage transforms/copies (beacon)</a>
+<a href="canvas-uaf/v997c-toblob-wrf-leakscan.html?reset=1&cb=997c"><span class="pri">D.</span> V997c [leakscan] — toBlob→ImageBitmap + willReadFrequently/get-put cycles (beacon)</a>
+<a href="canvas-uaf/v997d-svg-leakscan.html?reset=1&cb=997d"><span class="pri">E.</span> V997d [leakscan] — SVG (simple/filter/gradient/mask/foreignObject) → canvas/ImageBitmap scan (beacon)</a>
+<a href="canvas-uaf/v998-trunc-png-leakscan.html?reset=1&cb=998a"><span class="pri">F.</span> V998 [leakscan] — truncated/malformed PNG (IDAT) decode → canvas scan (beacon)</a>
+<a href="canvas-uaf/v999a-svg-filter-uninit-scan.html?reset=1&cb=999a"><span class="pri">G.</span> V999a [leakscan] — SVG filters (turbulence/convolve/morph/blur/displace/offset/composite/missing-input, canvas filter) scan (beacon)</a>
+<a href="canvas-uaf/v999b-f9-determinism.html?reset=1&cb=999b"><span class="pri">G2.</span> V999b [leakscan] — F9 feTurbulence+feDisplacementMap determinism/qword scan (beacon)</a>
+<a href="canvas-uaf/v1000a-tee-uninit.html?reset=1&cb=1000a"><span class="pri">H.</span> V1000a [probe] — ReadableStream.tee() iterator short-return/uninit probe (beacon)</a>
+
+<h2>&#9654; CLOSED: P1A — WebP frame/canvas misindex signature — نتيجة: المسار غير قابل للوصول</h2>
+<p class="note stop"><b>P1A — نتيجة 2026-11-10 (تحميل واحد):</b> الملف المُصنَّع (إطارات 63×63 خارج كانفس 32×124) <b>فشل تحميله</b> (<code>load-fail</code>) — رفضه demux الخاص بـlibwebp (<code>CheckFrameBounds</code> منذ 2013 <code>f5fbdee0ba</code>) قبل أي فك ترميز، بينما فُكّ التحكم (كانفس 64×124) مطابقًا للتوقع تمامًا (<code>nw=64 nh=124, in=3969/3969/3969, over=0/0/0</code>). أي أن شرط النسخ المعطوب في <code>applyPostProcessing()</code> (إطار ينجو من demux ثم يُقتطع) لا يتحقق أبدًا على 14.20. <b>P1 مُغلق: غير قابل للوصول؛ المرحلة 3 (أصل OOB) مُلغاة ولا تُنشر.</b> حتى أصل WebKit الرسمي نفسه يُرفض (تحقق محلي بـEdge). الأدلة: <code>results/beacon-logs/p1a-device-run1-2026-11-10.txt</code> و<code>docs/P1_WEBP_OOB_WRITE_14.20.md</code>. الرابط أدناه للإعادة فقط.</p>
+<a href="webp/p1a-webp-misindex-signature.html?cb=p1a1"><span class="pri">1.</span> P1A RUN — verify the legacy copy path (read-only, no OOB)</a>
+
+
+<h2>&#9654; V989 — مطابقة/تدفق + إزالة/إعادة قواعد @font-face — <b>نتيجة: سلبي</b> (مرجع)</h2>
+<p class="note stop"><b>V989 — نتيجة 2026-11-11 23:42–23:46 UTC:</b> 7 HIT + 7 BASE مكتملة (<code>BATTERYDONE</code>)، 1 كراش ذيل بين المحاولات (غير منسوب لمستهلك). مطابقة/قياس DOM/SVG/Canvas وتدفق reflow متكرر، ثم إزالة قواعد @font-face (المُحقنة والضحية) وإعادة إضافتها/تدوير الوزن و<code>font-display</code> — كلها بلا crash وبلا فساد. حالة HIT بقيت <code>loaded</code>/check=true عبر كل المراحل؛ BASE أظهر سلوك مطابقة طبيعي (check يتبدل مع وجود/غياب القاعدة). الخلاصة: انتقالات المطابقة/التخطيط ودورة حياة القواعد آمنة.</p>
+
+<a href="canvas-uaf/v989-fontface-match-reflow-rules.html?reset=1&cb=989"><span class="pri">1.</span> V989 [RESET+RUN] — text match/reflow + rule remove/re-add</a>
+<a href="canvas-uaf/v989-fontface-match-reflow-rules.html?arm=0&reset=1&cb=989"><span class="pri">2.</span> V989 [CONTROL arm=0]</a>
+<a href="canvas-uaf/v989-fontface-match-reflow-rules.html?op=auto&maxloads=8&cb=989"><span class="pri">3.</span> V989 [RESUME — بدون reset]</a>
+
+<h2>&#9654; V988 — events/clear/CSS re-inject — <b>نتيجة: سلبي</b> (مرجع)</h2>
+<p class="note stop"><b>V988 — نتيجة 2026-11-11 23:29–23:34 UTC:</b> 8 HIT + 7 BASE مكتملة (<code>BATTERYDONE</code>)، 4 كراشات ذيل بين المحاولات (لا crash منسوب لمرحلة مستهلك). الأحداث <code>loading/loadingdone/loadingerror</code>=0 دائمًا. <code>clear()</code> (threw=none): بقيت حالة الوجه المزيف <code>loaded</code> و<code>check=true</code> حتى بعد إزالته من المجموعة؛ <code>fonts.load</code>→arr0، <code>face.load</code> بقي <code>loaded</code> (promise pending)، iterate بعد clear بلا الوجه. إعادة <code>add</code> وحقن <code>@font-face</code> CSS لنفس العائلة + toggle بلا أخطاء وبلا أحداث/فساد مرصود. BASE: تحول طبيعي إلى <code>error</code>/NetworkError. الخلاصة: انتقالات events/clear/re-inject آمنة.</p>
+
+<a href="canvas-uaf/v988-fontface-events-clear-reload.html?reset=1&cb=988"><span class="pri">1.</span> V988 [RESET+RUN] — events + clear + css re-inject</a>
+<a href="canvas-uaf/v988-fontface-events-clear-reload.html?arm=0&reset=1&cb=988"><span class="pri">2.</span> V988 [CONTROL arm=0] — baseline</a>
+<a href="canvas-uaf/v988-fontface-events-clear-reload.html?op=auto&maxloads=8&cb=988"><span class="pri">3.</span> V988 [RESUME — بدون reset] — بعد كراش لتسجيله</a>
+
+<h2>&#9654; V987 — FontFaceSet/events/display — <b>نتيجة: سلبي (لا تصعيد)</b> (مرجع)</h2>
+<p class="note stop"><b>V987 — نتيجة 2026-11-11 23:14–23:21 UTC (1009 beacon):</b> <b>20 بطارية HIT</b> (ctx/all، disp auto/block/swap/fallback/optional) + <b>8 تحكم arm=0</b>، كلها وصلت <code>BATTERYDONE</code> بلا أي crash/توقف PHASE. على HIT: <code>fonts.check/load</code> ناجحة، <code>face.load</code>→Promise مع <code>statusAfter=loaded</code>، <code>has/delete/add/iterate</code> متسقة، لكن <code>face.loaded</code>/promise نتيجة <code>face.load</code> بقيتا <code>pending</code> (تباين بلا تصعيد). التحكم: رفض/NetworkError طبيعي. الخلاصة: مستهلكات FontFaceSet/display آمنة — القلب يظل فساد حالة فقط.</p>
+
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?reset=1&cb=987"><span class="pri">1.</span> V987 [RESET+RUN] — FontFaceSet/events، font-display تدوير تلقائي</a>
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?case=all&reset=1&cb=987"><span class="pri">2.</span> V987 [cascade all] — 3 مراحل + مستهلكات</a>
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?disp=swap&reset=1&cb=987"><span class="pri">3.</span> V987 [disp=swap]</a>
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?disp=optional&reset=1&cb=987"><span class="pri">4.</span> V987 [disp=optional]</a>
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?arm=0&reset=1&cb=987"><span class="pri">5.</span> V987 [CONTROL arm=0] — baseline بدون تحرير</a>
+<a href="canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?op=auto&maxloads=8&cb=987"><span class="pri">6.</span> V987 [RESUME — بدون reset] — بعد كراش لتسجيله</a>
+
+<h2>&#9654; V986 — توسيع مسبار الصنف — <b>نتيجة: لا تطابق (احتمال heap مختلف)</b> (مرجع)</h2>
+<p class="note stop"><b>V986 — نتيجة 2026-11-11 22:48–23:01 UTC (607 beacon):</b> <code>none</code> <b>0 نجاة / 7 كراش</b>. كل أوضاع <code>mix*</code> المُكتملة نجت مع <code>hits=1</code> (128,144,240,256,272,288,320,384,448,512,640؛ 768 بلا نتيجة مكتملة، 1024 لم يُختبر). لم يُرصد تطابق صنف في أي حجم ⇒ التفسير الأقوى أن مخازن <code>ArrayBuffer</code> في heap مختلف عن <code>CSSFontFace</code>، فمسبار AB لا يستطيع قياس الصنف. لا يُعاد.</p>
+
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?reset=1&cb=986"><span class="pri">1.</span> V986 [RESET+RUN] — تدوير واسع: 128→144→240→256→272→288→320→384→448→512→640→768→1024 → faces64 → none</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=mix256&reset=1&cb=986"><span class="pri">2.</span> V986 [mix256]</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=mix320&reset=1&cb=986"><span class="pri">3.</span> V986 [mix320]</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=mix384&reset=1&cb=986"><span class="pri">4.</span> V986 [mix384]</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=mix512&reset=1&cb=986"><span class="pri">5.</span> V986 [mix512]</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=faces64&reset=1&cb=986"><span class="pri">6.</span> V986 [faces64] — تحكم (نتوقع نجاة ~80%)</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?mode=none&reset=1&cb=986"><span class="pri">7.</span> V986 [none] — تحكم (نتوقع كراش دائمًا)</a>
+<a href="canvas-uaf/v986-fontface-class-oracle-wide.html?op=auto&maxloads=12&cb=986"><span class="pri">8.</span> V986 [RESUME — بدون reset] — بعد أي كراش لتسجيله ومتابعة التدوير</a>
+
+<h2>&#9654; V985 — مسبار الصنف 160–224 — <b>نتيجة: الصنف خارج 160–224 (أو heap مختلف)</b> (مرجع)</h2>
+<p class="note stop"><b>V985 — نتيجة 2026-11-11 22:30–22:39 UTC (607 beacon):</b> <code>none</code> <b>7 كراش / 0 نجاة</b> (التحكم يؤكد الجدار). <code>faces64</code> المسلّح: 24 نجاة / 1 كراش / 12 status-hit؛ التحكم arm=0: 12/12 نجاة بلا hit. لكن <b>كل</b> أوضاع <code>mix160,mix176,mix192,mix208,mix224</code> نجت بنسبة 100% من المحاولات المكتملة مع <code>hits=1</code> دائمًا (وجه واحد من الـ64 انقلب إلى <code>loaded</code>) ⇒ الـ<code>ArrayBuffer(N)</code> لم يستولِ على البلوك في أي حجم 160–224. الاستنتاج: <b>صنف <code>CSSFontFace</code> ليس ضمن 160–224</b>، أو أن مخازن AB في heap مختلف فلا يمكنها سرقة البلوك. V986 يوسّع النطاق.</p>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?reset=1&cb=985"><span class="pri">1.</span> V985 [RESET+RUN] — تدوير: mix176 → mix192 → mix208 → mix160 → mix224 → faces64 → none</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?mode=mix192&reset=1&cb=985"><span class="pri">2.</span> V985 [mix192] — 0 نجاة ⇒ الصنف 192</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?mode=mix176&reset=1&cb=985"><span class="pri">3.</span> V985 [mix176] — 0 نجاة ⇒ الصنف 176</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?mode=faces64&reset=1&cb=985"><span class="pri">4.</span> V985 [faces64] — تحكم: 64 وجهًا بلا AB (نتوقع نجاة ~80%)</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?mode=none&reset=1&cb=985"><span class="pri">5.</span> V985 [none] — تحكم: بلا استيلاء (نتوقع كراش دائمًا)</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?arm=0&cb=985"><span class="pri">6.</span> V985 [CONTROL arm=0]</a>
+<a href="canvas-uaf/v985-fontface-class-oracle.html?op=auto&maxloads=12&cb=985"><span class="pri">7.</span> V985 [RESUME — بدون reset] — بعد أي كراش لتسجيله ومتابعة التدوير</a>
+<p class="note stop"><b>V984 — نتيجة 2026-11-10 22:35–22:36 UTC (8 كراش، 0 نجاة):</b> <code>none</code> <b>4/4 كراش</b> عبر جلستين — الذيل قاتل على البلوك المحرَّر <b>حتى مع صفر تخصيصات JS بعد التحرير</b>، أي أن تلوث الـbeacon لم يكن السبب وأن «الحفاظ على مؤشرات المؤقت القديمة» غير كافٍ. <code>face1</code> (وجه واحد) كراش — وجه واحد لا يلتقط البلوك؛ التقاطه يحتاج ~64 وجهًا. <code>ab176</code>/<code>ab192</code> كراش — و<b>مسبار الحجم</b> غير حاسم لأن كل شيء يكراش. <b>التفسير المصدري (7615):</b> الذيل يمر ببوابتين بعد كتابة <code>m_status</code>: (1) <code>fontLoadTiming()</code> تقرأ <code>m_fontLoadTimingOverride</code> و<code>m_loadingBehavior</code> وأي بايت خارج نطاق الـenum ⇒ <code>RELEASE_ASSERT_NOT_REACHED()</code>؛ (2) <code>stop()</code> تعمل deref لـ<code>m_runLoop</code> ثم <code>m_scheduledTask</code> — والـScheduledTask <b>محرَّر أصلًا</b> لأن destructor الوجه حرره. لذا النجاة تتطلب كائنًا <b>حيًّا</b> بمؤقت صالح في نفس الإزاحات — عمليًا <code>CSSFontFace</code> حيّ فقط.</p>
+
+<a href="canvas-uaf/v984-fontface-clean-gate.html?mode=none&amp;reset=1&amp;cb=984"><span class="pri">1.</span> V984 [none] — إعادة التحقق: بلا استيلاء (كراش 4/4)</a>
+<a href="canvas-uaf/v984-fontface-clean-gate.html?mode=face1&amp;reset=1&amp;cb=984"><span class="pri">2.</span> V984 [face1] — إعادة التحقق: وجه واحد (كراش)</a>
+<a href="canvas-uaf/v984-fontface-clean-gate.html?op=auto&n=1&maxloads=8&amp;cb=984"><span class="pri">3.</span> V984 [RESUME — بدون reset]</a>
+
+<h2>&#9654; V983 — إشغال البلوك المحرَّر بـ<code>ArrayBuffer(192)</code> قبل الذيل — <b>نتيجة سلبية</b> (مرجع)</h2>
+<p class="note stop"><b>V983 — نتيجة 2026-11-10 (288 beacon):</b> <b>16/16 محاولة مسلّحة كراش</b> بين <code>V983-WAVE</code> وأول beacon بعد الذيل: <code>ab192</code> 8/8، <code>ab192f</code> 6/6، <code>u8192</code> 2/2 — أي أن الفشل <b>ليس</b> مرتبطًا بحجم الكتلة. التحكم <code>arm=0</code> <b>8/8 سليم</b> (<code>SCAN hit=-1, best=0, bestNZ=0</code> وكل <code>DUMP</code>/<code>SEG</code> أصفار). السبب مؤكَّد من المصدر (tag <code>WebKit-7615.1.14.12</code>): <code>fontStateChanged</code> يحلّ الـpromise على <code>Success</code> فقط، ثم <code>setStatus(Success)</code> يستدعي <code>m_timeoutTimer.stop()</code> بلا شرط ⇒ <code>RELEASE_ASSERT(canCurrentThreadAccessThreadLocalData(m_thread))</code> عند <code>+176</code>؛ الـAB المصفّر يضع <code>nullptr</code>، و<code>ab192f</code> (0x41) يفشل بنفس الطريقة ⇒ الفحص على المؤشر لا على القيمة. <b>ملاحظة تصحيحية:</b> فرضية «192 لم تُرشّ قبل الذيل» كانت خاطئة — <b>V974B v2</b> في <code>docs/CONFIRMED_VULNS.md</code> سبق وسجّل 48×<code>ArrayBuffer(192)</code> مصفّر ⇒ CRASH 3/3. المسار <b>مسدود وليس مغلقًا</b>؛ الروابط أدناه للإعادة فقط.</p>
+<p class="note warn"><b>لماذا V983 (الفجوة المفترضة — تبيّن أنها مغطاة):</b> كل رشٍّ سبق الذيل استخدم الحجم الخاطئ: V980 رشّ <code>ArrayBuffer(176)</code>/<code>Uint8Array(176)</code> ونصوص 176 حرفًا، والموجة الوحيدة بـ<code>ArrayBuffer(192)</code> (V975 <code>mode=ab</code>) جرت <b>بعد</b> الذيل. أي أن <b>كائنًا مصفّرًا بحجم 192 لم يشغل البلوك أبدًا وقت تنفيذ <code>setStatus</code></b>. إذا كان <code>Timer::stop()</code> يبدأ بـ<code>if (!m_isActive) return;</code> فسيمرّ على AB مصفّر، وتقع كتابة <code>m_status</code> عند <code>+130</code> <b>داخل الـAB</b> — أول نافذة «كائن مزيف» يتحكم بها JS في هذا البق. إن نجا: نقرأ البايت 130 = 3/4 وننتقل إلى V984 (تزوير حقول الـtimer/الـclients). إن كراش: الجدار حقيقي أخيرًا بالحجم الصحيح. <b>الأوضاع:</b> <code>ab192</code> (مصفّر، افتراضي) | <code>ab192f</code> (ممتلئ 0x41) | <code>u8192</code>؛ تدوير تلقائي، و<code>&amp;mode=</code> يفرض. <code>&amp;arm=0</code> تحكم.</p>
+
+<a href="canvas-uaf/v983-fontface-ab192-reclaim.html?case=ctx&amp;reset=1&amp;cb=983"><span class="pri">1.</span> V983 [RESET+RUN] — تدوير تلقائي ab192 → ab192f → u8192</a>
+<a href="canvas-uaf/v983-fontface-ab192-reclaim.html?case=ctx&amp;mode=ab192&amp;reset=1&amp;cb=983"><span class="pri">2.</span> V983 [ab192] — AB(192) مصفّر (الاختبار الحاسم)</a>
+<a href="canvas-uaf/v983-fontface-ab192-reclaim.html?case=ctx&amp;mode=ab192f&amp;reset=1&amp;cb=983"><span class="pri">3.</span> V983 [ab192f] — AB(192) ممتلئ 0x41 (هل يحتاج الذيل أصفارًا؟)</a>
+<a href="canvas-uaf/v983-fontface-ab192-reclaim.html?case=ctx&amp;arm=0&amp;reset=1&amp;cb=983"><span class="pri">4.</span> V983 [CONTROL arm=0] — بلا تحرير (يجب ألا يوجد hit)</a>
+<a href="canvas-uaf/v983-fontface-ab192-reclaim.html?op=auto&amp;case=ctx&amp;n=64&amp;maxloads=8&amp;cb=983"><span class="pri">5.</span> V983 [RESUME — بدون reset] — افتحها <b>فقط بعد كراش</b> لتسجيل CRASH ومتابعة التدوير</a>
+
+<h2>&#9654; V982 — FontFace: غلاف الضحية ليس معلّقًا (نتيجة سلبية) — مرجع</h2>
+<p class="note stop"><b>V982 — نتيجة 2026-11-10 (176 beacon):</b> المسلّح <b>4 توصيفات كاملة + 1 كراش ذيل</b>، والتحكم <b>3/3</b>. في الوضعين: <code>family=vfam</code>، <code>has=true</code>، <code>findCssFace(vfam)===w</code>، و<code>w.load()</code> ينجح (<code>unloaded→loaded</code> والـpromise يستقر). الحقل الحاسم: المسلّح وحده يعطي <code>weight=bold</code> ⇒ الغلاف يعكس القاعدة المعدّلة، أي أن <code>m_backing</code> يشير إلى <b>الوجه الجديد</b> من <code>FontFace::adopt</code> وليس إلى البلوك المحرَّر. إشارة <code>victimFace=unloaded</code> القديمة مجرد إعادة ضبط الوجه عند الـadopt. <b>فئة الغلاف المعلّق ميتة؛ الـprimitive الوحيد في هذا المسار هو قلب <code>m_status</code> لوجه واحد.</b> الروابط للإعادة فقط.</p>
+<p class="note warn"><b>V982 (نفس مسار FontFace):</b> كل التجارب السابقة قاست <i>المستأجِر</i> (وجه مرشوش انقلب <code>m_status</code>). لكننا نحتفظ أيضًا بمرجع JS لوجه <b>الضحية</b> من <code>document.fonts</code>. التريجر (<code>remove()+adopt()</code>) يُسقط آخر <code>Ref&lt;CSSFontFace&gt;</code> فيُحرَّر الكائن. إذا بقي <code>m_backing</code> في الغلاف يشير إلى البلوك المحرَّر ثم استولى عليه وجه مرشوش، فسيكون <code>victimFace</code> <b>مقبض JS حيًّا على ذاكرة مُعاد استغلالها</b> — فئة primitive مختلفة عن oracle الحالة. يقيس: <code>family</code> (هل صارت عائلة مرشوشة <code>v982k…</code>؟)، <code>has()</code>، <code>findCssFace===w</code>، كل الخصائص، ثم <b>آخر خطوة</b> <code>victimFace.load()</code> مع <code>PHASE</code> لكل خطوة. الحقول تحمل <code>m=a</code> (مسلّح) أو <code>m=b</code> (baseline).</p>
+
+<a href="canvas-uaf/v982-fontface-stalewrapper.html?case=ctx&amp;reset=1&amp;cb=982"><span class="pri">1.</span> V982 [RESET+RUN] — توصيف الغلاف المعلّق + load() أخيرًا</a>
+<a href="canvas-uaf/v982-fontface-stalewrapper.html?case=ctx&amp;arm=0&amp;reset=1&amp;cb=982"><span class="pri">2.</span> V982 [CONTROL arm=0] — baseline: الغلاف سليم (match=true,same=true)</a>
+<a href="canvas-uaf/v982-fontface-stalewrapper.html?case=all&amp;reset=1&amp;cb=982"><span class="pri">3.</span> V982 [Cascade all] — 3 مراحل ثم توصيف غلاف m0</a>
+
+<h2>&#9654; CANVAS REOPEN — V982B APNG OOB stability gate (مُغلق: G1=FAIL، لا تسريب)</h2>
+<p class="note stop"><b>V982B — نتيجة 2026-11-10:</b> ثلاثة تحميلات على 14.20 بتحكم سليم (<code>ok=6 bad=0</code>) أعطت <b>G1=FAIL ×3</b> بعد فلترة filler، و<b>لا G3</b>. القيم «الثابتة» الوحيدة كانت <code>0000000000aeaeaf</code> عند <code>x=20</code> — ليست عنوانًا. <b>فرع APNG 321753 مُغلق: لا قيمة ثابتة/قابلة للتحكم/دالة على pointer.</b> الروابط أدناه للإعادة فقط؛ بدون forge/deref/spray/scan. راجع <code>docs/V982B_APNG_STABILITY_RUNBOOK.md</code> §7 و<code>results/beacon-logs/v982b-device-extract.txt</code>.</p>
+<a href="canvas-uaf/v982B-apng-oob-stability.html?it=8&amp;cb=982a"><span class="pri">1.</span> V982B load A — G1 (read-only)</a>
+<a href="canvas-uaf/v982B-apng-oob-stability.html?it=8&amp;cb=982b"><span class="pri">2.</span> V982B load B — G1 (read-only)</a>
+<a href="canvas-uaf/v982B-apng-oob-stability.html?it=8&amp;cb=982c"><span class="pri">3.</span> V982B load C — G1 (read-only)</a>
+
+<h2>&#9654; V981 — FontFace: استهلاك الوجه المزيف الحالة (DOM/SVG/Canvas) — مرجع (سلبي)</h2>
+<p class="note warn"><b>V981 (آخر تجربة FontFace):</b> V980 أثبت أن الاستعادة الناجية الوحيدة هي <code>CSSFontFace</code> حقيقي، وأن الـwriteback يقلب <code>m_status=Loaded</code> على وجه لم يُحمَّل أبدًا (<code>m_font=null</code>). V981 يسأل السؤال الأخير: هل يثق أي مستهلك في <code>status()</code>/<code>check()</code> ثم يستخدم الخط المفقود؟ يشغّل نفس التريجر، ثم يغذّي عائلة الوجه المصاب إلى: <b>DOM text</b>، <b>SVG &lt;text&gt;</b> (<code>getBBox</code>/<code>getComputedTextLength</code>)، <b>Canvas 2D fillText</b> + قراءة بكسلات، <b>مطابقة weight/style مختلفة</b>، و<b>صورة SVG data-URL</b>. كل خطوة مسبوقة بـ<code>PHASE</code> حتى يُنسب أي كراش للمستهلك المسؤول. <code>&amp;case=ctx|control|all</code>، <code>&amp;arm=0</code> baseline، <code>&amp;print=1</code> اختياري.</p>
+
+<a href="canvas-uaf/v981-fontface-fakeloaded-consume.html?case=ctx&amp;reset=1&amp;cb=981"><span class="pri">1.</span> V981 [RESET+RUN] — استهلاك الوجه المزيف (DOM/SVG/Canvas)</a>
+<a href="canvas-uaf/v981-fontface-fakeloaded-consume.html?case=ctx&amp;arm=0&amp;reset=1&amp;cb=981"><span class="pri">2.</span> V981 [CONTROL arm=0] — baseline على وجه unloaded</a>
+<a href="canvas-uaf/v981-fontface-fakeloaded-consume.html?case=all&amp;reset=1&amp;cb=981"><span class="pri">3.</span> V981 [Cascade all] — 3 مراحل ثم نفس البطارية</a>
+
+<h2>&#9654; V980 — type-reclaim survivor mode + clean timer oracle (مرجع: مسار الأنواع ميت)</h2>
+<p class="note"><b>V980 (مرجع):</b> oracle الـtimer صار نظيفًا (<b>7/7</b>، وجه واحد <code>loaded</code>، <code>ctrl=uuuu</code>)، لكن كل عائلات الأنواع الـ15 ماتت في الـtail بعد <code>TYPEWAVE</code> (20/20) بلا أي <code>TYPECHECK</code> — مسار التسريب عبر الأنواع ميت بنيويًا. استخدم V981.</p>
+
+<h2>&#9654; V979 — trigger مُستعاد + cascade/type/promise/timer (مرجع: 24 HIT/28)</h2>
+<p class="note"><b>V979 (مرجع):</b> أثبت الـ trigger واستبعد الـ cascade والتسريب عبر الـ promise، وكشف أن oracle الـ timer كان زائفًا. استخدم V980 بدلًا منه. <code>&amp;case=all|cascade|types|promise|timer|status</code>.</p>
+
+<a href="canvas-uaf/v979-fontface-triggerfix.html?case=all&amp;reset=1&amp;cb=979"><span class="pri">&#8226;</span> V979 [مرجع] — cascade + types + promise + status (case=all)</a>
+<a href="canvas-uaf/v979-fontface-triggerfix.html?case=cascade&amp;reset=1&amp;cb=979"><span class="pri">&#8226;</span> V979 [مرجع] — 3 مراحل، ضحية جديدة لكل مرحلة</a>
+<a href="canvas-uaf/v979-fontface-triggerfix.html?case=types&amp;reset=1&amp;cb=979"><span class="pri">&#8226;</span> V979 [مرجع] — تدوير عائلات 192B + TYPECHECK</a>
+
+<h2>&#9654; V978 — ملغى: trigger خاطئ (0 إصابة/31)</h2>
+<p class="note stop"><b>لا تُعِد تشغيل V978:</b> استخدم V980. بيانات V978 محفوظة للمرجع فقط (31 × NOHIT، 0 HIT).</p>
+<a href="canvas-uaf/v978-fontface-corrected.html?case=all&amp;reset=1&amp;cb=978"><span class="pri">&#8226;</span> V978 [مرجع] — trigger خاطئ (removeChild)</a>
+
+<h2>&#9654; V977 — تعميق FontFace writeback (النتائج: 3 فرضيات لم تُختبر)</h2>
+<p class="note warn"><b>V977 (تابع V975/V976):</b> يختبر 5 فرضيات لتعميم primitive الـ status-flip: (1) قناة Timer (هل <code>m_timeoutTimer.stop()</code> ينتج فرقًا ملحوظًا؟)، (2) oracle مدفوع بالحالة (<code>face.load()</code> + <code>document.fonts.check()</code> + توقيت promise)، (3) cascade متعدد (nested <code>face.load()</code> داخل الـ getter)، (4) مستأجرون آخرون للـ 192B class (رش أنواع تخصيص متنوعة للبحث عن cross-type reclaim ينجو من Timer assert)، (5) تسريب حالة promise. <code>&amp;case=all|timer|status|cascade|types|promise</code>. توقف بعد كراشين.</p>
+
+<a href="canvas-uaf/v977-fontface-primitive.html?case=all&amp;reset=1&amp;cb=977"><span class="pri">1.</span> V977 [RESET+RUN] — جميع الفرضيات (case=all)</a>
+<a href="canvas-uaf/v977-fontface-primitive.html?case=timer&amp;reset=1&amp;cb=977"><span class="pri">2.</span> V977 [Timer side-channel] — فحص قناة الـ Timer فقط</a>
+<a href="canvas-uaf/v977-fontface-primitive.html?case=status&amp;reset=1&amp;cb=977"><span class="pri">3.</span> V977 [Status oracle] — فحص سلوك الوجه المصاب فقط</a>
+<a href="canvas-uaf/v977-fontface-primitive.html?case=types&amp;reset=1&amp;cb=977"><span class="pri">4.</span> V977 [Type sweep] — البحث عن مستأجرين آخرين للـ 192B class</a>
+<a href="canvas-uaf/v977-fontface-primitive.html?case=all&amp;arm=0&amp;reset=1&amp;cb=977"><span class="pri">5.</span> V977 [CONTROL arm=0] — baseline بلا تحرير/رش</a>
+
+<h2>&#9654; ACTIVE: V976 — توصيف HIT (تكرار + خصائص الوجه المُصاب)</h2>
+<p class="note warn"><b>V976 (تابع V975):</b> يميّز ضربات STATUS-HIT: أي خانة K تُصاب، وهل تتغير خصائص FontFace المُكشوفة لـ JS (family/style/weight/stretch/unicodeRange/variant/featureSettings/display/status + حالة loaded promise) مقارنة بوجه baseline سليم. يقارن via=js و via=style. لا قراءة خام للذاكرة، توقف بعد كراشين.</p>
+
+<a href="canvas-uaf/v976-fontface-hit-char.html?via=js&reset=1&cb=976"><span class="pri">1.</span> V976 FACE HIT char [RESET+RUN] — تكرار + تفريغ الخصائص (via=js)</a>
+<a href="canvas-uaf/v976-fontface-hit-char.html?via=style&reset=1&cb=976"><span class="pri">2.</span> V976 FACE HIT char [via=style] — مقارنة مسار الإشغال</a>
+
+<h2>&#9654; ACTIVE: V975 — FontFace tail-survival (face/ab) — مرجع (نجاح face)</h2>
+<p class="note warn"><b>V975 (مُوثّق من المصدر):</b> وضعان منفصلان: <b>face</b> = إشغال البلوك المحرر بوجوه CSSFontFace حية (new FontFace أو @font-face) ⇒ الذيل يجري على كائن حي (m_thread سليم ⇒ Timer assert يمر ⇒ نجاة) وكتابة m_status تُرى عبر face.status = STATUS-HIT؛ <b>ab</b> = تحرير بلا رش (الذيل على freed-intact) ثم موجة AB(192) بعد الذيل ⇒ WB/HIT (+0x58/+0x68). تحكم arm=0. توقف بعد كراشين.</p>
+
+<a href="canvas-uaf/v975-fontface-tail.html?mode=face&reset=1&cb=975"><span class="pri">3.</span> V975 FACE tail-survival [RESET+RUN] — إشغال بوجوه حية (STATUS-HIT)</a>
+<a href="canvas-uaf/v975-fontface-tail.html?mode=ab&reset=1&cb=975"><span class="pri">4.</span> V975 AB deferred readback [RESET+RUN] — موجة 192B بعد الذيل (WB/HIT)</a>
+<a href="canvas-uaf/v975-fontface-tail.html?mode=face&arm=0&reset=1&cb=975"><span class="pri">5.</span> V975 [CONTROL arm=0] — baseline بلا تحرير/رش</a>
+
+<h2>&#9654; ACTIVE: V974C — FontFace thenable diagnostic (ملف مختلف عن V974B)</h2>
+<p class="note warn"><b>لماذا V974C:</b> V974B انتهى <code>NOTRIG/GIVEUP</code> (getter لم يُستدعَ) على مسار <code>local-fail</code>. V974C تشخيصي فقط (بدون reclaim/leak): يفحص <code>FontFace.prototype.then</code> descriptor، ويختبر <code>face.load().then</code> (local-fail مقابل HTTP)، ويُسلّح getter حول <code>document.fonts.load()</code> بخط HTTP (<code>/assets/fonts/minimal.ttf</code>) ثم يكرر مسار local-fail. <b>قبل التشغيل تأكد</b> من رفع <code>assets/fonts/minimal.ttf</code> على السيرفر.</p>
+
+<a href="canvas-uaf/v974c-fontface-then-diag.html?op=auto&amp;reset=1&amp;cb=976"><span class="pri">1.</span> V974C [RESET+RUN] — FontFace.then diag (HTTP font + local-fail mirror)</a>
+<a href="canvas-uaf/v974c-fontface-then-diag.html?op=auto&amp;cb=976"><span class="pri">2.</span> V974C [RUN] — إعادة تشغيل (بدون reset)</a>
+
+<h2>&#9654; Reference: V973 DC (VC-04 capture, B) / V974B (NOTRIG)</h2>
+<p class="note warn"><b>V973/VC-04:</b> إعادة تشغيل مجمّدة لـ V923H-SAVE/V923C-BP — <b>توقف بعد كراشين</b>، لا مسح عناوين؛ التقاط klog عند توفر (B) فقط (<b>متوقف حاليًا</b> حتى يتغير وضع الجهاز). <b>V974B:</b> NOTRIG/GIVEUP على 14.20 (لا تعيد تشغيله بنفس الإعداد).</p>
+<a href="canvas-uaf/v973-vc04-dc.html?mode=save&reset=1&cb=973"><span class="pri">3.</span> V973 DC [SAVE] — reset (مرة واحدة)</a>
+<a href="canvas-uaf/v973-vc04-dc.html?mode=save&cb=973"><span class="pri">4.</span> V973 DC [SAVE] — run (بدون reset؛ التوقف بعد 2 كراش)</a>
+<a href="canvas-uaf/v974B-fontface-leak.html?reset=1&cb=974"><span class="pri">5.</span> (مرجع) V974B [RESET+RUN] — NOTRIG على 14.20</a>
+
+<h2>&#9654; Reference: V925 alias discriminator (VC-03) — DONE &times;3</h2>
+<p class="note warn"><b>حالة اللوج:</b> <b>V925 = DONE ×3</b> — n=8 alias spray[6] ثم spray[3]، و<b>n=12 alias spray[3]</b> (كلها <code>sameAsOrig=false</code>، state/wb/crossdraw/rr متسقة). سلوك alias قابل للتكرار (يدعم VC-01/03 سلوكيًا). V923G control DONE. <b>ما زال ليس إثبات free-before-use حاسمًا</b> (يحتاج source 14.20 / crash diagnostics: VC-02/04/05).</p>
+
+<a href="canvas-uaf/v925-alias-discrim.html?reset=1&amp;cb=947"><span class="pri">1.</span> V925 RESET</a>
+<a href="canvas-uaf/v925-alias-discrim.html?op=auto&amp;n=12&amp;saves=4&amp;mode=compact&amp;cb=947"><span class="pri">2.</span> V925 RUN n=12 (compact) — الخطوة التالية الموصى بها</a>
+<a href="canvas-uaf/v925-alias-discrim.html?op=auto&amp;n=8&amp;saves=4&amp;mode=compact&amp;cb=947"><span class="pri">3.</span> (مرجع) V925 n=8 compact — مؤكد DONE×2</a>
+<a href="canvas-uaf/v923g-ctx-reclaim-rr.html?reset=1&amp;cb=947"><span class="pri">4.</span> (اختياري) reset V923G</a>
+
+<p class="note">تشغيل probe واحد. <b>بدون مسح عناوين / V923I متوقف</b>. بعد التشغيل اكتب: <b>&#xAB;شوف اللوج V925&#xBB;</b>.</p>
+
+<h2>Stopped / reference (لا تشغّل V923I)</h2>
+<p class="note stop"><b>V923I STOPPED</b> — crash-scan memory dialog. <a href="canvas-uaf/v923i-controlled-selfscan.html?reset=1&amp;cb=943" class="inline">reset V923I فقط</a>.</p>
+<a href="canvas-uaf/v923m-method-survey.html?op=auto&amp;cb=943">V923M - method/property survey (DONE)</a>
+<a href="canvas-uaf/v923g-ctx-reclaim-rr.html?op=auto&amp;cb=943">V923G - 2D reclaim + rr (DONE)</a>
+<a href="canvas-uaf/v923h-mintrigger-abscan.html?op=auto&amp;cb=943">V923H - AB scan (DONE, no SLOT)</a>
+<a href="canvas-uaf/v923c-reclaim-isolate.html?op=auto&amp;cb=943">V923C - isolate (DONE)</a>
+<p class="note warn"><b>V923E paused</b> (memory dialog). <a href="canvas-uaf/v923e-v569scan-rrleak.html?reset=1&amp;cb=943" class="inline">reset V923E فقط</a>.</p>
+
+<h2>Tools</h2>
+<p class="note">Dead ends: <code>docs/DEAD_ENDS.md</code>. Beacon log: <code>host-beacons.log</code>. GitHub: <a href="https://github.com/pastawithpesto/PS5-14.10-Jailbreak-Research" class="inline">repo</a>.</p>
+
+<p class="note">Menu build: 2026-11-10 &#183; <code>index.html?cb=979</code></p>
+</body>
+</html>

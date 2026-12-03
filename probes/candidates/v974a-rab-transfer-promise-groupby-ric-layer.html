@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V974A RAB/AB transfer+Promise/groupBy+rIC+@layer+rect gates (A)</title>
+<style id="st">#box{width:20px;height:10px}</style>
+</head><body>
+<pre id="out">V974A - blind exploratory: ArrayBuffer transfer/resizable+RAB method gates; TypedArray copyWithin/fill/sort stress; Promise.withResolvers/try + Object.groupBy/Map.groupBy gates; URL.canParse; requestIdleCallback/requestAnimationFrame lifecycle; CSS @layer insertRule; layout rect reads. Step-beaconed.</pre>
+<div id="box"></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), box=document.getElementById('box'), st=document.getElementById('st');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V974A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; ABtransfer='+!!(ArrayBuffer.prototype.transfer)+' ABresizable='+!!(ArrayBuffer.prototype.resize)+' Pwr='+!!(Promise.withResolvers)+' Ogb='+!!(Object.groupBy)+' Mgb='+!!(Map&&Map.groupBy)+' URLcan='+!!(URL.canParse)+' rIC='+('requestIdleCallback' in self));
+
+  /* S1: ArrayBuffer/RAB gates + TypedArray stress */
+  bks('S1-PRE','AB/RAB/TypedArray');
+  try{
+    var info=[];
+    info.push('transfer='+!!ArrayBuffer.prototype.transfer);
+    info.push('resize='+!!ArrayBuffer.prototype.resize);
+    info.push('maxBL='+ (ArrayBuffer.prototype.hasOwnProperty('maxByteLength')?'p':'no'));
+    if(ArrayBuffer.prototype.transfer){ try{ var ab=new ArrayBuffer(16); var ab2=ab.transfer(8); info.push('t='+ab2.byteLength+' det='+ab.byteLength); }catch(e){ info.push('t='+err(e)); } }
+    var ta=new Uint8Array([3,1,2,1,4]); ta.sort(); ta.copyWithin(0,3); ta.fill(9,1,2);
+    info.push('ta='+Array.from(ta).join(''));
+    bks('S1-OK',info.join(' '));
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: Promise.withResolvers/try + groupBy gates */
+  bks('S2-PRE','Promise/groupBy');
+  try{
+    var info=[];
+    if(Promise.withResolvers){ var wr=Promise.withResolvers(); wr.resolve(7); wr.promise.then(function(v){ bks('S2-PWR','v='+v); }); info.push('wr=ok'); } else info.push('wr=no');
+    if(Promise.try){ try{ Promise.try(function(){ return 5; }).then(function(v){ bks('S2-TRY','v='+v); }); info.push('try=ok'); }catch(e){ info.push('try='+err(e)); } } else info.push('try=no');
+    if(Object.groupBy){ var g=Object.groupBy([1,2,3,4], function(x){ return x%2?'o':'e'; }); info.push('ogb='+g.o.length); } else info.push('ogb=no');
+    if(Map && Map.groupBy){ var mg=Map.groupBy([{t:'a'},{t:'b'},{t:'a'}], function(x){ return x.t; }); info.push('mgb='+mg.get('a').length); } else info.push('mgb=no');
+    bks('S2-OK',info.join(' '));
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: URL.canParse / URL.parse / URLPattern gate */
+  bks('S3-PRE','URL.canParse/URLPattern');
+  try{
+    var info=[];
+    info.push('canParse='+ (URL.canParse? URL.canParse('https://x.test/a'): 'no'));
+    info.push('parse='+ (!!URL.parse));
+    info.push('URLPattern='+('URLPattern' in self));
+    bks('S3-OK',info.join(' '));
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: requestIdleCallback / requestAnimationFrame */
+  bks('S4-PRE','rIC/rAF');
+  try{
+    var gotRaf=false;
+    if('requestAnimationFrame' in self){
+      requestAnimationFrame(function(){ gotRaf=true; bks('S4-RAF','ok'); });
+    }
+    if('requestIdleCallback' in self){
+      requestIdleCallback(function(dl){ bks('S4-RIC','rem='+Math.round(dl.timeRemaining?dl.timeRemaining():-1)); }, {timeout:200});
+    } else { bks('S4-RIC','skip'); }
+    s5();
+  }catch(e){ bks('S4-THROW',err(e)); s5(); }
+
+  function s5(){
+    /* S5: CSS @layer insertRule */
+    bks('S5-PRE','@layer rules');
+    try{
+      if(!st || !st.sheet){ bks('S5-SKIP','no sheet'); s6(); }
+      else {
+        var sh=st.sheet;
+        try{ sh.insertRule('@layer v974 { .v974x { color: blue; } }', sh.cssRules.length); }catch(e){ try{ sh.insertRule('@layer v974;', sh.cssRules.length); }catch(e2){} }
+        bks('S5-OK','rules='+sh.cssRules.length);
+        s6();
+      }
+    }catch(e){ bks('S5-THROW',err(e)); s6(); }
+  }
+
+  function s6(){
+    /* S6: layout rect reads */
+    bks('S6-PRE','layout rects');
+    try{
+      var r=box.getBoundingClientRect();
+      var cr=box.getClientRects();
+      var or={ow:box.offsetWidth, oh:box.offsetHeight};
+      bks('S6-OK','w='+Math.round(r.width)+' h='+Math.round(r.height)+' cr='+cr.length+' ow='+or.ow);
+    }catch(e){ bks('S6-THROW',err(e)); }
+    // allow rAF/rIC async beacons to land
+    setTimeout(function(){ bks('DONE','complete'); }, 350);
+  }
+})();
+</script></body></html>

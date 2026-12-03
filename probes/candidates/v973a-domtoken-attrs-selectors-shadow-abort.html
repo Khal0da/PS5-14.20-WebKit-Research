@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V973A DOMTokenList/attrs/selectors/shadow/AbortSignal/CSS gates (A)</title>
+<style>.hit{color:red}</style>
+</head><body>
+<pre id="out">V973A - blind exploratory: DOMTokenList/classList stress; attributes/NamedNodeMap/toggleAttribute/dataset; querySelectorAll/matches/closest complex; Shadow DOM attachShadow+slot distribution; AbortSignal.timeout/any gates; CSS.escape/supports. Step-beaconed.</pre>
+<div id="host"></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V973A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; shadow='+!!(host.attachShadow)+' abortAny='+!!(self.AbortSignal&&AbortSignal.any)+' abortTimeout='+!!(self.AbortSignal&&AbortSignal.timeout)+' CSSsup='+!!(self.CSS&&CSS.supports));
+
+  /* S1: DOMTokenList/classList stress */
+  bks('S1-PRE','DOMTokenList/classList');
+  try{
+    var d=document.createElement('div');
+    for(var i=0;i<100;i++) d.classList.add('c'+i);
+    d.classList.toggle('c50'); d.classList.remove('c0','c99'); d.classList.replace('c1','c1r');
+    var has=d.classList.contains('c1r');
+    bks('S1-OK','len='+d.classList.length+' has='+has+' val='+d.className.split(' ').length);
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: attributes/NamedNodeMap/toggleAttribute/dataset */
+  bks('S2-PRE','attributes/dataset');
+  try{
+    var d=document.createElement('div');
+    d.setAttribute('data-x','1'); d.setAttribute('aria-label','t'); d.dataset.y='2';
+    d.toggleAttribute('hidden'); d.toggleAttribute('hidden');
+    var n=d.attributes.length; var dx=d.dataset.x; var g=d.getAttribute('aria-label');
+    d.removeAttribute('aria-label');
+    bks('S2-OK','attrs='+n+' dx='+dx+' g='+g+' after='+d.attributes.length);
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: querySelectorAll/matches/closest */
+  bks('S3-PRE','selectors');
+  try{
+    host.innerHTML='';
+    for(var i=0;i<30;i++){ var e=document.createElement('div'); e.className=(i%2?'a':'b')+' item'; e.setAttribute('data-i',i); var s=document.createElement('span'); s.textContent=i; e.appendChild(s); host.appendChild(e); }
+    var q1=host.querySelectorAll('.a.item span').length;
+    var q2=host.querySelector(':scope > .b[data-i="4"]');
+    var m=q2 && q2.matches('.item.b');
+    var cl=q2 && q2.querySelector('span') && q2.querySelector('span').closest('#host');
+    bks('S3-OK','q1='+q1+' match='+!!m+' closest='+!!cl);
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: Shadow DOM attachShadow + slot */
+  bks('S4-PRE','Shadow DOM/slot');
+  try{
+    if(!host.attachShadow){ bks('S4-SKIP','no shadow'); }
+    else {
+      var wrap=document.createElement('div'); host.appendChild(wrap);
+      var sr=wrap.attachShadow({mode:'open'});
+      sr.innerHTML='<slot name="x"></slot><slot></slot>';
+      var sl=document.createElement('span'); sl.slot='x'; sl.textContent='named'; wrap.appendChild(sl);
+      var df=document.createElement('em'); df.textContent='def'; wrap.appendChild(df);
+      var assigned=sr.querySelector('slot[name="x"]').assignedNodes().length;
+      bks('S4-OK','assigned='+assigned+' sr='+!!wrap.shadowRoot);
+    }
+  }catch(e){ bks('S4-THROW',err(e)); }
+
+  /* S5: AbortSignal.timeout/any/throwIfAborted gates */
+  bks('S5-PRE','AbortSignal gates');
+  try{
+    var info=[];
+    info.push('AC='+('AbortController' in self));
+    if('AbortController' in self){ var ac=new AbortController(); ac.abort('r'); info.push('aborted='+ac.signal.aborted); if(ac.signal.throwIfAborted){ try{ ac.signal.throwIfAborted(); }catch(e){ info.push('throw=ok'); } } }
+    if(self.AbortSignal && AbortSignal.timeout){ try{ var t=AbortSignal.timeout(10); info.push('timeout=ok'); }catch(e){ info.push('timeout='+err(e)); } } else info.push('timeout=no');
+    if(self.AbortSignal && AbortSignal.any){ try{ var a=AbortSignal.any([new AbortController().signal]); info.push('any=ok'); }catch(e){ info.push('any='+err(e)); } } else info.push('any=no');
+    bks('S5-OK',info.join(' '));
+  }catch(e){ bks('S5-THROW',err(e)); }
+
+  /* S6: CSS.escape/supports + getComputedStyle */
+  bks('S6-PRE','CSS.escape/supports');
+  try{
+    var info=[];
+    if(self.CSS && CSS.escape) info.push('esc='+CSS.escape('.a:b'));
+    if(self.CSS && CSS.supports) info.push('sup='+CSS.supports('display','grid')+','+CSS.supports('(display:flex)'));
+    try{ var cs=getComputedStyle(out); info.push('gcs='+ (cs.display? 'ok':'no')); }catch(e){}
+    bks('S6-OK',info.join(' ')||'none');
+  }catch(e){ bks('S6-THROW',err(e)); }
+  bks('DONE','complete');
+})();
+</script></body></html>

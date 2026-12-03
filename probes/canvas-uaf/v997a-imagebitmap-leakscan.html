@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v997a-imagebitmap-leakscan</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '997a');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+
+function scanBytes(u8, limit){
+  limit = limit || u8.length;
+  var nonZero = 0, firstNZ = -1, samples = [];
+  for (var i=0;i<limit;i++){
+    if (u8[i] !== 0){
+      nonZero++;
+      if (firstNZ < 0) firstNZ = i;
+      if (samples.length < 12) samples.push(i+":"+u8[i]);
+    }
+  }
+  var ptrLike = 0;
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  var max = Math.min(limit, u8.length);
+  for (var off=0; off + 8 <= max; off += 8){
+    try {
+      var lo = dv.getUint32(off, true);
+      var hi = dv.getUint32(off+4, true);
+      if (hi >= 0 && hi <= 0x0000ffff){
+        var val = hi * 0x100000000 + lo;
+        if (val >= 0x100000000 && val < 0x900000000) ptrLike++;
+      }
+    } catch(e){}
+  }
+  return {len:u8.length, scanned:Math.min(limit,u8.length), nonZero:nonZero, firstNZ:firstNZ, ptrLike:ptrLike, samples:samples};
+}
+
+function logTest(name, obj){ bk('TEST', name + '|' + JSON.stringify(obj)); }
+
+function drawAndScanBitmap(bmp, w, h, label){
+  var c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  var ctx = c.getContext('2d');
+  // don't prefill except maybe not necessary
+  try { ctx.drawImage(bmp, 0, 0, w, h); } catch(e){ return {err:'drawImage:'+String(e)}; }
+  try {
+    var id = ctx.getImageData(0,0,w,h);
+    var s = scanBytes(id.data, Math.min(id.data.length, 300000));
+    try { if (bmp && bmp.close) bmp.close(); } catch(e){}
+    return s;
+  } catch(e){ return {err:'getImageData:'+String(e)}; }
+}
+
+async function run(){
+  bk('BOOT','v997a imagebitmap leakscan run='+RUN);
+  var caps = {
+    canvas2d: false,
+    imageBitmap: (typeof createImageBitmap !== 'undefined'),
+    imageDataCtor: (typeof ImageData !== 'undefined'),
+    blob: (typeof Blob !== 'undefined')
+  };
+  try { caps.canvas2d = !!document.createElement('canvas').getContext('2d'); } catch(e){ caps.canvas2d='err'; }
+  bk('CAPS', JSON.stringify(caps));
+
+  if (!caps.imageBitmap){
+    bk('VERDICT','NO_IMAGEBITMAP'); bk('SUMMARY','unsupported'); flush(); return;
+  }
+
+  // 1) from blank canvas
+  try {
+    var c1 = document.createElement('canvas'); c1.width=64; c1.height=64;
+    var bmp = await createImageBitmap(c1);
+    logTest('from_blank_canvas_64', drawAndScanBitmap(bmp,64,64,'blank'));
+  } catch(e){ bk('TEST_ERR','from_blank_canvas_64|'+String(e)); }
+
+  // 2) from drawn canvas (partial)
+  try {
+    var c2 = document.createElement('canvas'); c2.width=64; c2.height=64;
+    var x2 = c2.getContext('2d');
+    x2.clearRect(0,0,64,64);
+    x2.fillStyle='rgba(10,20,30,255)'; x2.fillRect(0,0,8,8);
+    var bmp2 = await createImageBitmap(c2);
+    logTest('from_drawn_canvas_64', drawAndScanBitmap(bmp2,64,64,'drawn'));
+  } catch(e){ bk('TEST_ERR','from_drawn_canvas_64|'+String(e)); }
+
+  // 3) from ImageData (zeroed)
+  try {
+    var c3 = document.createElement('canvas'); c3.width=64; c3.height=64;
+    var id3 = c3.getContext('2d').createImageData(64,64);
+    var bmp3 = await createImageBitmap(id3);
+    logTest('from_imagedata_zero_64', drawAndScanBitmap(bmp3,64,64,'id0'));
+  } catch(e){ bk('TEST_ERR','from_imagedata_zero_64|'+String(e)); }
+
+  // 4) from ImageData with some bytes set
+  try {
+    var c4 = document.createElement('canvas'); c4.width=64; c4.height=64;
+    var id4 = c4.getContext('2d').createImageData(64,64);
+    for (var i=0;i<64;i++){ id4.data[i*4]=i; id4.data[i*4+1]=255-i; id4.data[i*4+2]=7; id4.data[i*4+3]=255; }
+    var bmp4 = await createImageBitmap(id4);
+    logTest('from_imagedata_set_64', drawAndScanBitmap(bmp4,64,64,'idset'));
+  } catch(e){ bk('TEST_ERR','from_imagedata_set_64|'+String(e)); }
+
+  // 5) larger sizes / reuse rounds
+  try {
+    var agg = {nonZero:0, ptrLike:0, rounds:0};
+    for (var r=0;r<8;r++){
+      var cc = document.createElement('canvas'); cc.width=128; cc.height=128;
+      // leave mostly unpainted
+      var bmpc = await createImageBitmap(cc);
+      var s = drawAndScanBitmap(bmpc,128,128,'reuse'+r);
+      if (s && typeof s.nonZero==='number'){ agg.nonZero += s.nonZero; agg.ptrLike += s.ptrLike; }
+      agg.rounds++;
+    }
+    bk('ROUND8', JSON.stringify(agg));
+  } catch(e){ bk('TEST_ERR','round8|'+String(e)); }
+
+  try {
+    var c5 = document.createElement('canvas'); c5.width=256; c5.height=256;
+    var bmp5 = await createImageBitmap(c5);
+    logTest('from_blank_canvas_256', drawAndScanBitmap(bmp5,256,256,'blank256'));
+  } catch(e){ bk('TEST_ERR','from_blank_canvas_256|'+String(e)); }
+
+  // 6) createImageBitmap with resize/crop options if supported
+  try {
+    var c6 = document.createElement('canvas'); c6.width=64; c6.height=64;
+    var bmp6 = await createImageBitmap(c6, 0,0,32,32, {resizeWidth:64, resizeHeight:64});
+    logTest('crop_resize_64', drawAndScanBitmap(bmp6,64,64,'crop'));
+  } catch(e){ bk('TEST_ERR','crop_resize_64|'+String(e)); }
+
+  // 7) from Blob (png) if Blob available
+  if (caps.blob){
+    try {
+      var c7 = document.createElement('canvas'); c7.width=16; c7.height=16;
+      var b = await new Promise(function(res,rej){ if(c7.toBlob) c7.toBlob(function(x){x?res(x):rej('no blob');},'image/png'); else rej('no-toBlob'); });
+      var bmp7 = await createImageBitmap(b);
+      logTest('from_png_blob_16', drawAndScanBitmap(bmp7,16,16,'blob'));
+    } catch(e){ bk('TEST_ERR','from_png_blob_16|'+String(e)); }
+  } else {
+    bk('TEST_SKIP','from_png_blob_16|no-blob');
+  }
+
+  bk('SUMMARY','done');
+  bk('VERDICT','LEAKSCAN_COMPLETE');
+  flush();
+}
+
+run().catch(function(e){ bk('FATAL', String(e)); flush(); });
+</script>
+</body></html>

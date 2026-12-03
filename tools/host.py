@@ -56,7 +56,7 @@ EMBEDDED_ZIP_B64 = ""
 
 DEFAULT_TARGET = "manuals.playstation.net"
 DEFAULT_TTL = 300
-REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BEACON_LOG = os.path.join(REPO_ROOT, "host-beacons.log")
 
 
@@ -155,7 +155,7 @@ _BEACON_COLORS = {
     "DEAD": 31, "CRASH": 31, "ERR": 31, "FAIL": 31, "OOM": 31,
 }
 
-_BEACON_PATH_RE = re.compile(r"^/beacon/(?:([A-Za-z]\d+)-)?(.+)$")
+_BEACON_PATH_RE = re.compile(r"^/beacon/(?:([A-Za-z]\d+[A-Za-z0-9]*)-)?(.+)$")
 
 
 def _classify_beacon(event_name):
@@ -169,17 +169,41 @@ def _classify_beacon(event_name):
     return 0
 
 
+_RUN_QUERY_RE = re.compile(r"(?:^|[?&])run=([^&]+)")
+
+
+def _probe_from_run(path):
+    """Derive a probe id from a ``run=`` query param on bare-tag beacons.
+
+    Probes from v997 onward publish bare events (/beacon/BOOT?run=997a)
+    instead of the historical /beacon/V997A-BOOT form, so the probe prefix
+    is missing.  Fall back to the run id: 997a -> V997A, 995e -> V995E.
+    Returns None when there is no usable run tag.
+    """
+    m = _RUN_QUERY_RE.search(path)
+    if not m:
+        return None
+    run = urllib.parse.unquote(m.group(1)).strip()
+    m = re.match(r"^[vV]?(\d{3,4})([A-Za-z])?", run)
+    if not m:
+        return None
+    suffix = m.group(2).upper() if m.group(2) else ""
+    return "V" + m.group(1) + suffix
+
+
 def _parse_beacon_path(path):
     """Extract (probe_id, event_name) from a path like /beacon/V475-BOOT.
 
     Returns (probe_id_or_None, event_name).  Non-versioned beacons like
-    /beacon/noop-check return (None, "noop-check").
+    /beacon/noop-check return (None, "noop-check"), unless they carry a
+    ``run=`` query param, in which case the run id supplies the probe
+    (e.g. /beacon/BOOT?run=997a -> ("V997A", "BOOT?...")).
     """
     m = _BEACON_PATH_RE.match(path)
     if m:
-        return m.group(1), m.group(2)
+        return m.group(1) or _probe_from_run(path), m.group(2)
     rest = path[len("/beacon/"):] if path.startswith("/beacon/") else path
-    return None, rest
+    return _probe_from_run(path), rest
 
 
 class BeaconStore:
@@ -626,13 +650,21 @@ def resolve_file(rel_path, firmware=None, query_exploit=None):
     """
     candidates = [rel_path]
 
-    is_index = not rel_path or rel_path.endswith("/")
+    is_index = (not rel_path or rel_path.endswith("/")
+                or os.path.basename(rel_path) in ("index.html", "index.htm"))
     if is_index:
         preferred = choose_index_page(firmware, query_exploit)
         if preferred:
-            candidates = [preferred, rel_path + "index.html", rel_path + "index.htm"]
+            candidates = [preferred]
         else:
-            candidates = [rel_path + "index.html", rel_path + "index.htm"]
+            candidates = []
+        if not rel_path:
+            candidates += ["index.html", "index.htm"]
+        elif rel_path.endswith("/"):
+            candidates += [rel_path + "index.html", rel_path + "index.htm"]
+        else:
+            if rel_path not in candidates:
+                candidates.append(rel_path)
     elif rel_path == "relapse.html":
         candidates.append("index.html")
 
@@ -935,6 +967,25 @@ class GuideHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _resolve(self):
+        """Resolve the current request to a (kind, full, shown, data, mtime)
+        tuple, mirroring the logic in send_head().  Exposed for tests."""
+        ua = ""
+        try:
+            ua = self.headers.get("User-Agent", "")
+        except Exception:
+            ua = ""
+        firmware = detect_firmware(ua)
+        query_exploit = None
+        if "?" in self.path:
+            try:
+                qs = urllib.parse.parse_qs(self.path.split("?", 1)[1])
+                query_exploit = qs.get("exploit", [None])[0]
+            except Exception:
+                query_exploit = None
+        rel = normalize_request_path(self.path)
+        return resolve_file(rel, firmware, query_exploit)
 
     def send_head(self):
         """Resolve and serve a file with appropriate headers."""

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>V993 Debug</title></head><body>
+<h1>V993 Debug</h1>
+<div id="out"></div>
+<script>
+function bk(tag, body) {
+  try {
+    var im = new Image();
+    im.onload = function() { document.getElementById('out').textContent += tag + ' OK\n'; };
+    im.onerror = function() { document.getElementById('out').textContent += tag + ' ERR\n'; };
+    im.src = '/beacon/' + tag + '?d=' + encodeURIComponent(body) + '&t=' + Date.now() + '&s=1&run=debug993';
+  } catch(e) {
+    document.getElementById('out').textContent += 'EXC: ' + e + '\n';
+  }
+}
+// Send BOOT immediately
+bk('BOOT', 'debug993|page-loaded');
+// Send after 1s
+setTimeout(function() { bk('TICK', 'debug993|tick-1s'); }, 1000);
+// Send after 3s
+setTimeout(function() { bk('TICK2', 'debug993|tick-3s'); }, 3000);
+document.getElementById('out').textContent = 'Page loaded, beacons sent';
+</script>
+</body></html>

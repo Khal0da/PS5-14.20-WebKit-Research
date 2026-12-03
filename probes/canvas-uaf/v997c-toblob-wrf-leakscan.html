@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v997c-toblob-wrf-leakscan</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '997c');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+function scanBytes(u8, limit){
+  limit = limit || u8.length;
+  var max = Math.min(limit, u8.length);
+  var nonZero = 0, firstNZ = -1, samples = [];
+  for (var i=0;i<max;i++){
+    if (u8[i] !== 0){ nonZero++; if (firstNZ<0) firstNZ=i; if (samples.length<12) samples.push(i+":"+u8[i]); }
+  }
+  var ptrLike = 0;
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  for (var off=0; off + 8 <= max; off += 8){
+    try {
+      var lo=dv.getUint32(off,true), hi=dv.getUint32(off+4,true);
+      if (hi>=0 && hi<=0x0000ffff){ var val=hi*0x100000000+lo; if (val>=0x100000000 && val<0x900000000) ptrLike++; }
+    } catch(e){}
+  }
+  return {len:u8.length, scanned:max, nonZero:nonZero, firstNZ:firstNZ, ptrLike:ptrLike, samples:samples};
+}
+function logTest(name,obj){ bk('TEST', name+'|'+JSON.stringify(obj)); }
+function toBlobP(c,type,q){ return new Promise(function(res,rej){ try{ c.toBlob(function(b){ b?res(b):rej('null'); }, type, q); }catch(e){ rej(String(e)); } }); }
+
+async function run(){
+  bk('BOOT','v997c toBlob/willReadFrequently leakscan run='+RUN);
+  var caps = {canvas2d:false, toBlob:false, imageBitmap:(typeof createImageBitmap!=='undefined')};
+  try { var t=document.createElement('canvas'); caps.canvas2d=!!t.getContext('2d'); caps.toBlob=!!t.toBlob; } catch(e){}
+  bk('CAPS', JSON.stringify(caps));
+
+  // 1) willReadFrequently + repeated get/put
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64;
+    var ctx=c.getContext('2d', {willReadFrequently:true});
+    if (!ctx) throw 'no ctx';
+    var agg={nonZero:0,ptrLike:0,rounds:0};
+    for (var r=0;r<12;r++){
+      ctx.clearRect(0,0,64,64);
+      if (r%3===0){ ctx.fillStyle='rgba(0,0,0,0)'; ctx.fillRect(0,0,64,64); }
+      var id=ctx.getImageData(0,0,64,64);
+      if (r%2===1){ ctx.putImageData(id,0,0); id=ctx.getImageData(0,0,64,64); }
+      var s=scanBytes(id.data);
+      agg.nonZero+=s.nonZero; agg.ptrLike+=s.ptrLike; agg.rounds++;
+    }
+    bk('WRF_ROUNDS', JSON.stringify(agg));
+  } catch(e){ bk('TEST_ERR','wrf_rounds|'+String(e)); }
+
+  // 2) willReadFrequently getImageData subregions
+  try {
+    var c=document.createElement('canvas'); c.width=128; c.height=128;
+    var ctx=c.getContext('2d', {willReadFrequently:true});
+    ctx.clearRect(0,0,128,128);
+    ctx.fillStyle='rgba(5,6,7,255)'; ctx.fillRect(10,10,20,20);
+    var s1=scanBytes(ctx.getImageData(0,0,64,64).data);
+    var s2=scanBytes(ctx.getImageData(64,64,64,64).data);
+    var s3=scanBytes(ctx.getImageData(32,32,64,64).data);
+    logTest('wrf_subregions', {a:s1,b:s2,c:s3});
+  } catch(e){ bk('TEST_ERR','wrf_subregions|'+String(e)); }
+
+  // 3) toBlob PNG -> createImageBitmap -> draw/get scan
+  if (caps.toBlob && caps.imageBitmap){
+    try {
+      var c=document.createElement('canvas'); c.width=64; c.height=64;
+      var ctx=c.getContext('2d'); ctx.clearRect(0,0,64,64);
+      var b=await toBlobP(c,'image/png');
+      var bmp=await createImageBitmap(b);
+      var out=document.createElement('canvas'); out.width=64; out.height=64;
+      var octx=out.getContext('2d'); octx.drawImage(bmp,0,0);
+      var s=scanBytes(octx.getImageData(0,0,64,64).data);
+      try{bmp.close();}catch(e){}
+      logTest('toblob_png_blank_64', s);
+    } catch(e){ bk('TEST_ERR','toblob_png_blank_64|'+String(e)); }
+
+    try {
+      var c=document.createElement('canvas'); c.width=64; c.height=64;
+      var ctx=c.getContext('2d'); ctx.clearRect(0,0,64,64);
+      ctx.fillStyle='rgba(2,3,4,255)'; ctx.fillRect(0,0,8,8);
+      var b=await toBlobP(c,'image/png');
+      var bmp=await createImageBitmap(b);
+      var out=document.createElement('canvas'); out.width=64; out.height=64;
+      var octx=out.getContext('2d'); octx.drawImage(bmp,0,0);
+      var s=scanBytes(octx.getImageData(0,0,64,64).data);
+      try{bmp.close();}catch(e){}
+      logTest('toblob_png_drawn_64', s);
+    } catch(e){ bk('TEST_ERR','toblob_png_drawn_64|'+String(e)); }
+
+    try {
+      var c=document.createElement('canvas'); c.width=128; c.height=128;
+      var ctx=c.getContext('2d'); ctx.clearRect(0,0,128,128);
+      var b=await toBlobP(c,'image/jpeg',0.8);
+      var bmp=await createImageBitmap(b);
+      var out=document.createElement('canvas'); out.width=128; out.height=128;
+      var octx=out.getContext('2d'); octx.drawImage(bmp,0,0);
+      var s=scanBytes(octx.getImageData(0,0,128,128).data, 200000);
+      try{bmp.close();}catch(e){}
+      logTest('toblob_jpeg_blank_128', s);
+    } catch(e){ bk('TEST_ERR','toblob_jpeg_blank_128|'+String(e)); }
+  } else {
+    bk('TEST_SKIP','toblob_paths|missing');
+  }
+
+  // 4) extra drawImage self overlap patterns
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    for (var i=0;i<6;i++){ ctx.drawImage(c, 0,0,64,64, 1,1,62,62); }
+    logTest('self_draw_overlap6', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','self_draw_overlap6|'+String(e)); }
+
+  bk('SUMMARY','done');
+  bk('VERDICT','LEAKSCAN_COMPLETE');
+  flush();
+}
+
+run().catch(function(e){ bk('FATAL', String(e)); flush(); });
+</script>
+</body></html>

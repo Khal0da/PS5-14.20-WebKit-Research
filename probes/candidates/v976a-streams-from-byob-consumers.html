@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V976A Streams deepening: ReadableStream.from/BYOB/Response-Request body/cross-realm consumers (A)</title>
+</head><body>
+<pre id="out">V976A - Streams deepening (V954A-adjacent): gates + ReadableStream.from with odd iterables/async/proxy/cross-realm; Response/Request.body pipeTo/pipeThrough/tee consumers; ReadableByteStreamController/BYOB reader edge sequences; cross-realm stream pipe/tee. Step-beaconed (*-PRE no result = crash/stop). Liveness/anomaly oracle only.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V976A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+
+  /* S0: gates */
+  bks('S0-PRE','gates');
+  var has={};
+  try{ has.RSfrom = !!(self.ReadableStream && ReadableStream.from); }catch(e){}
+  try{ has.RS = !!self.ReadableStream; }catch(e){}
+  try{ has.BYOBReader = !!self.ReadableStreamBYOBReader; }catch(e){}
+  try{ has.ByteCtrl = !!self.ReadableByteStreamController; }catch(e){}
+  try{ has.Resp = !!self.Response; }catch(e){}
+  try{ has.Req = !!self.Request; }catch(e){}
+  try{ has.TS = !!self.TransformStream; }catch(e){}
+  bks('S0-OK','RSfrom='+has.RSfrom+' BYOBReader='+has.BYOBReader+' ByteCtrl='+has.ByteCtrl+' Resp='+has.Resp+' Req='+has.Req+' TS='+has.TS);
+
+  /* helper: cross-realm iframe */
+  var xw=null;
+  try{
+    var ifr=document.createElement('iframe');
+    ifr.style.display='none'; ifr.src='about:blank';
+    document.body.appendChild(ifr);
+    xw=ifr.contentWindow;
+    bks('S0-XR','ok sameOrigin='+!!(xw && xw.ReadableStream));
+  }catch(e){ bks('S0-XR','err:'+err(e)); }
+
+  var step=0;
+  function next(){ step++; try{ runStep(step); }catch(e){ bks('STEP-ERR','n='+step+' '+err(e)); done('step-err'); } }
+
+  function runStep(n){
+    if(n===1){ s1(); return; }
+    if(n===2){ s2(); return; }
+    if(n===3){ s3(); return; }
+    if(n===4){ s4(); return; }
+    if(n===5){ s5(); return; }
+    done('complete');
+  }
+
+  /* S1: ReadableStream.from odd iterables */
+  function s1(){
+    bks('S1-PRE','ReadableStream.from odd iterables');
+    if(!has.RSfrom){ bks('S1-SKIP','no ReadableStream.from'); next(); return; }
+    var cases=[];
+    cases.push(['sync-iter', { [Symbol.iterator]: function(){ var i=0; return { next: function(){ i++; return i<=2?{value:i,done:false}:{done:true}; } }; } }]);
+    cases.push(['async-iter', { [Symbol.asyncIterator]: function(){ var i=0; return { next: function(){ i++; return Promise.resolve(i<=2?{value:i,done:false}:{done:true}); } }; } }]);
+    var getterObj = {}; Object.defineProperty(getterObj, Symbol.iterator, {get:function(){ return function(){ return { next:function(){ return {done:true}; } }; }; }});
+    cases.push(['getter-iter', getterObj]);
+    var badNext = { [Symbol.iterator]: function(){ return { next: function(){ return 42; } }; } }; // bad result (not object) in some impls
+    cases.push(['bad-next', badNext]);
+    if(xw && xw.Object){
+      try{
+        var xrIter = xw.eval("({ [Symbol.iterator](){ let i=0; return { next(){ i++; return i<=1?{value:'xr',done:false}:{done:true}; } }; } })");
+        cases.push(['xr-sync', xrIter]);
+      }catch(e){ bks('S1-XR-MAKE',err(e)); }
+    }
+    var ci=0;
+    function runCase(){
+      if(ci>=cases.length){ bks('S1-OK','cases='+cases.length); next(); return; }
+      var c=cases[ci++]; var name=c[0], obj=c[1];
+      bks('S1-CASE',name);
+      try{
+        var rs=ReadableStream.from(obj);
+        var rdr=rs.getReader();
+        var vals=[];
+        (function pump(){ rdr.read().then(function(r){
+          if(r.done){ bks('S1-CASE-OK',name+' vals='+vals.join(',')); runCase(); }
+          else { vals.push(String(r.value)); if(vals.length>5){ try{rdr.cancel();}catch(e){} bks('S1-CASE-OK',name+' cap'); runCase(); } else pump(); }
+        }).catch(function(e){ bks('S1-CASE-ERR',name+' '+err(e)); runCase(); }); })();
+      }catch(e){ bks('S1-CASE-THROW',name+' '+err(e)); runCase(); }
+    }
+    runCase();
+  }
+
+  /* S2: Response/Request body piping + tee */
+  function s2(){
+    bks('S2-PRE','Response/Request body pipe/tee');
+    try{
+      if(!has.Resp){ bks('S2-SKIP','no Response'); next(); return; }
+      var resp=new Response('hello-stream');
+      var body=resp.body;
+      bks('S2-BODY','hasBody='+!!body);
+      if(body && body.tee){
+        bks('S2-TEE-PRE','body.tee');
+        var t=body.tee();
+        bks('S2-TEE','ok parts='+t.length);
+        // read one branch
+        if(t[0] && t[0].getReader){
+          var r=t[0].getReader();
+          r.read().then(function(res){
+            bks('S2-TEE-READ','done='+res.done+' vlen='+ (res.value?res.value.length:'na'));
+            try{ r.cancel(); }catch(e){} try{ t[1].cancel(); }catch(e){}
+            s2b();
+          }).catch(function(e){ bks('S2-TEE-READ-ERR',err(e)); s2b(); });
+          return;
+        }
+      }
+    }catch(e){ bks('S2-THROW',err(e)); }
+    s2b();
+    function s2b(){
+      try{
+        if(has.Resp && has.TS){
+          bks('S2-PIPE-PRE','Response.body pipeThrough TransformStream');
+          var resp2=new Response('pipe-data');
+          var ts=new TransformStream({transform:function(chunk,ctrl){ ctrl.enqueue(chunk); }});
+          var outS=resp2.body.pipeThrough(ts);
+          var rdr=outS.getReader();
+          rdr.read().then(function(r){ bks('S2-PIPE-OK','done='+r.done+' has='+!!r.value); try{rdr.cancel();}catch(e){} next(); }, function(e){ bks('S2-PIPE-ERR',err(e)); next(); });
+          return;
+        }
+      }catch(e){ bks('S2-PIPE-THROW',err(e)); }
+      next();
+    }
+  }
+
+  /* S3: cross-realm pipe/tee */
+  function s3(){
+    bks('S3-PRE','cross-realm stream interactions');
+    try{
+      if(!xw || !xw.ReadableStream || !has.Resp){ bks('S3-SKIP','no cross-realm RS/Response'); next(); return; }
+      // create a stream in main realm, try operations involving cross-realm constructed Response? (Response is global; cross-realm Response may differ)
+      if(xw.Response){
+        try{
+          bks('S3-XR-RESP','create xrealm Response');
+          var xrResp = new xw.Response('xr-body');
+          var xb = xrResp.body;
+          bks('S3-XR-BODY','hasBody='+!!xb);
+          if(xb && xb.getReader){
+            var rdr=xb.getReader();
+            rdr.read().then(function(r){ bks('S3-XR-READ','done='+r.done); try{rdr.cancel();}catch(e){} next(); }, function(e){ bks('S3-XR-READ-ERR',err(e)); next(); });
+            return;
+          }
+        }catch(e){ bks('S3-XR-THROW',err(e)); }
+      }
+    }catch(e){ bks('S3-THROW',err(e)); }
+    next();
+  }
+
+  /* S4: BYOB / byte stream edge sequences */
+  function s4(){
+    bks('S4-PRE','ReadableByteStreamController/BYOB reader');
+    if(!has.RS){ bks('S4-SKIP','no RS'); next(); return; }
+    // try byte stream
+    try{
+      bks('S4-BYTE-PRE','new ReadableStream({type:"bytes"})');
+      var pulls=0;
+      var brs=new ReadableStream({
+        type:'bytes',
+        start:function(c){ try{ if(c.enqueue){} }catch(e){} },
+        pull:function(c){ pulls++; try{ if(c.byobRequest && c.byobRequest.view){ var v=c.byobRequest.view; new Uint8Array(v.buffer,v.byteOffset,Math.min(3,v.byteLength)).set([1,2,3]); c.byobRequest.respond(3); } else { var ab=new ArrayBuffer(4); new Uint8Array(ab).set([4,5,6,7]); c.enqueue(new Uint8Array(ab)); } }catch(e){} if(pulls>=2) try{ c.close(); }catch(e2){} },
+        autoAllocateChunkSize: 16
+      });
+      bks('S4-BYTE-OK','constructed pulls=async');
+      // try BYOB reader
+      try{
+        bks('S4-BYOB-PRE','getReader({mode:"byob"})');
+        var br=brs.getReader({mode:'byob'});
+        bks('S4-BYOB-RDR','ok');
+        var buf=new ArrayBuffer(16);
+        br.read(new Uint8Array(buf)).then(function(r){
+          bks('S4-BYOB-READ1','done='+r.done+' hasV='+!!r.value);
+          return br.read(new Uint8Array(16));
+        }).then(function(r2){
+          bks('S4-BYOB-READ2','done='+r2.done);
+          try{ br.releaseLock(); }catch(e){}
+          next();
+        }).catch(function(e){ bks('S4-BYOB-ERR',err(e)); next(); });
+        return;
+      }catch(e){ bks('S4-BYOB-THROW',err(e)); }
+    }catch(e){ bks('S4-BYTE-THROW',err(e)); }
+    next();
+  }
+
+  /* S5: tee/pipe cross-realm with xrealm constructors (consumers) */
+  function s5(){
+    bks('S5-PRE','xrealm RS.from/pipe consumer paths');
+    try{
+      if(xw && xw.ReadableStream && xw.ReadableStream.from){
+        bks('S5-XRFROM','has xrealm RS.from');
+        var xr = xw.eval("({ [Symbol.asyncIterator](){ let i=0; return { next(){ i++; return Promise.resolve(i<=1?{value:9,done:false}:{done:true}); } }; } })");
+        var rs=xw.ReadableStream.from(xr); // created via xrealm constructor?
+        var rdr=rs.getReader();
+        rdr.read().then(function(r){ bks('S5-XRFROM-OK','done='+r.done+' v='+r.value); try{rdr.cancel();}catch(e){} next(); }, function(e){ bks('S5-XRFROM-ERR',err(e)); next(); });
+        return;
+      } else {
+        bks('S5-SKIP','no xrealm RS.from');
+      }
+    }catch(e){ bks('S5-THROW',err(e)); }
+    next();
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V976A-DONE')<0) done('timeout-safety'); }catch(e){} }, 10000);
+  next();
+})();
+</script></body></html>

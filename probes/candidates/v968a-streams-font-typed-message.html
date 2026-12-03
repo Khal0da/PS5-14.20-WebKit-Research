@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V968A Streams/pipe/FontFaceSet/TypedOM/MessageChannel canary (A)</title>
+<style id="st">.v968 { font-family: monospace; }</style>
+</head><body>
+<pre id="out">V968A - exploratory: Streams pipeTo/pipeThrough/async-iter/BYOB gating + abort/cancel reentrancy; FontFaceSet/document.fonts load/check/ready+mutate; CSS Typed OM gating+stress; MessageChannel/structuredClone stress. 2.42-era. Step-beaconed. *-PRE no result = crash.</pre>
+<div id="host"><span id="samp" class="v968">sample</span></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host'), samp=document.getElementById('samp'), st=document.getElementById('st');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V968A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; RS='+('ReadableStream' in self)+' pipeTo='+!!(self.ReadableStream&&ReadableStream.prototype&&ReadableStream.prototype.pipeTo)+' fonts='+('fonts' in document)+' MC='+('MessageChannel' in self)+' CTOM='+!!(samp&&samp.computedStyleMap));
+
+  /* S1: ReadableStream pipeThrough + TransformStream (identity-ish) + abort */
+  bks('S1-PRE','pipeThrough+abort');
+  try{
+    if(!('ReadableStream' in self) || !('TransformStream' in self) || !ReadableStream.prototype.pipeThrough){ bks('S1-SKIP','no pipeThrough/TransformStream'); }
+    else {
+      var chunks=['a','b','c'];
+      var rs=new ReadableStream({start:function(c){ for(var i=0;i<chunks.length;i++) c.enqueue(chunks[i]); c.close(); }});
+      var ts=new TransformStream({transform:function(chunk,ctrl){ ctrl.enqueue(chunk+'!'); }});
+      var ac=new AbortController();
+      var out2=[];
+      var rs2=rs.pipeThrough(ts);
+      var rdr=rs2.getReader();
+      (function pump(){ rdr.read().then(function(r){
+        if(r.done){ bks('S1-OK','chunks='+out2.join(',')); s2(); return; }
+        out2.push(r.value);
+        if(out2.length===1){ try{ ac.abort(); }catch(e){} }
+        pump();
+      }).catch(function(e){ bks('S1-THROW',err(e)); s2(); }); })();
+      return; // async
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+  s2();
+
+  function s2(){
+    /* S2: pipeTo to WritableStream with cancel/close */
+    bks('S2-PRE','pipeTo WritableStream');
+    try{
+      if(!('ReadableStream' in self) || !('WritableStream' in self) || !ReadableStream.prototype.pipeTo){ bks('S2-SKIP','no pipeTo'); s3(); return; }
+      var n=0;
+      var rs=new ReadableStream({pull:function(c){ n++; if(n<=5) c.enqueue(n); else c.close(); }});
+      var got=[];
+      var ws=new WritableStream({write:function(v){ got.push(v); }});
+      rs.pipeTo(ws).then(function(){ bks('S2-OK','got='+got.join(',')); s3(); }, function(e){ bks('S2-THROW',err(e)); s3(); });
+      return;
+    }catch(e){ bks('S2-THROW',err(e)); }
+    s3();
+  }
+
+  function s3(){
+    /* S3: async iteration over ReadableStream (if supported) + reader release */
+    bks('S3-PRE','RS async iteration/reader');
+    try{
+      if(!('ReadableStream' in self)){ bks('S3-SKIP','no RS'); s4(); return; }
+      var rs=new ReadableStream({start:function(c){ c.enqueue(1); c.enqueue(2); c.close(); }});
+      var canAsync = (typeof rs[Symbol.asyncIterator]==='function');
+      if(canAsync){
+        (async function(){
+          var vals=[];
+          try{ for await (var v of rs) vals.push(v); bks('S3-OK','async='+vals.join(',')); }catch(e){ bks('S3-THROW',err(e)); }
+          s4();
+        })();
+        return;
+      } else {
+        var rdr=rs.getReader(); rdr.read().then(function(r){ try{ rdr.releaseLock(); }catch(e){} bks('S3-OK','noAsync first='+ (r?r.value:'?')); s4(); }, function(e){ bks('S3-THROW',err(e)); s4(); });
+        return;
+      }
+    }catch(e){ bks('S3-THROW',err(e)); }
+    s4();
+  }
+
+  function s4(){
+    /* S4: FontFaceSet check/load/ready + style mutation */
+    bks('S4-PRE','document.fonts check/load/ready');
+    try{
+      if(!('fonts' in document)){ bks('S4-SKIP','no fonts'); s5(); return; }
+      var f=document.fonts;
+      var chk = (typeof f.check==='function') ? f.check('12px monospace') : 'no-check';
+      try{ if(st && st.sheet) st.sheet.insertRule('.v968b{font-weight:700}', st.sheet.cssRules.length); }catch(e){}
+      var ld = (typeof f.load==='function') ? f.load('12px monospace') : Promise.resolve([]);
+      Promise.resolve(ld).then(function(arr){ return f.ready; }).then(function(){
+        bks('S4-OK','check='+chk+' status='+f.status+' size='+(f.size!=null?f.size:'na'));
+        s5();
+      }).catch(function(e){ bks('S4-THROW',err(e)); s5(); });
+      return;
+    }catch(e){ bks('S4-THROW',err(e)); }
+    s5();
+  }
+
+  function s5(){
+    /* S5: CSS Typed OM gating + light stress */
+    bks('S5-PRE','CSS Typed OM computedStyleMap/attributeStyleMap');
+    try{
+      var hasCT = !!(samp && typeof samp.computedStyleMap==='function');
+      var hasAT = !!(samp && samp.attributeStyleMap);
+      if(!hasCT && !hasAT){ bks('S5-SKIP','no TypedOM'); s6(); }
+      else {
+        var info=[];
+        if(hasCT){ var m=samp.computedStyleMap(); var dw=m.get('display'); info.push('ctom=ok display='+(dw?String(dw):'na')); }
+        if(hasAT){ try{ samp.attributeStyleMap.set('opacity', CSS.number?CSS.number(0.9):'0.9'); }catch(e){} try{ samp.attributeStyleMap.delete('opacity'); }catch(e){} info.push('atom=ok'); }
+        bks('S5-OK',info.join(' '));
+        s6();
+      }
+    }catch(e){ bks('S5-THROW',err(e)); s6(); }
+  }
+
+  function s6(){
+    /* S6: MessageChannel + structuredClone stress */
+    bks('S6-PRE','MessageChannel/structuredClone stress');
+    try{
+      if(!('MessageChannel' in self)){ bks('S6-SKIP','no MessageChannel'); done(); return; }
+      var mc=new MessageChannel();
+      var recv=0;
+      mc.port1.onmessage=function(ev){
+        recv++;
+        try{
+          // structuredClone-like clone of varied payload
+          if(recv<=3){ var c=structuredClone?structuredClone(ev.data):ev.data; }
+        }catch(e){}
+        if(recv>=4){ try{ mc.port1.close(); mc.port2.close(); }catch(e){} bks('S6-OK','recv='+recv); done(); }
+      };
+      mc.port1.start && mc.port1.start();
+      mc.port2.postMessage({a:1,b:[2,3],c:'x'});
+      mc.port2.postMessage(new ArrayBuffer(32));
+      if(typeof Blob!=='undefined') mc.port2.postMessage(new Blob(['hi']));
+      mc.port2.postMessage({deep:{x:new Uint8Array([1,2,3,4])}});
+      // fallback done if messages don't arrive
+      setTimeout(function(){ try{ if(!/S6-OK|S6-THROW/.test(out.textContent)) { bks('S6-OK','timeout recv='+recv); done(); } }catch(e){ done(); } }, 800);
+      return;
+    }catch(e){ bks('S6-THROW',err(e)); }
+    done();
+  }
+
+  function done(){ bks('DONE','complete'); }
+  // global safety
+  setTimeout(function(){ try{ if(out.textContent.indexOf('DONE:')<0 && out.textContent.indexOf('V968A-DONE')<0) bks('DONE','timeout-safety'); }catch(e){} }, 6000);
+})();
+</script></body></html>

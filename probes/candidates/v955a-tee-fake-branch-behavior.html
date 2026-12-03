@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V955A tee wrong-shape branch behavior (A)</title>
+</head><body>
+<pre id="out">V955A - step-beaconed behavior of tee()/clone branches when iterator returns wrong-shaped plain objects (A-track). Builds on V954A B2/B3 BUGLIVE. Sync beacons before/after each op to localize any crash.</pre>
+<script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out");
+  function say(s) { try { out.textContent += s + "\n"; } catch (e) {} }
+  var run = "r" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  function bks(stage, body) {
+    var msg = String(body == null ? "" : body).slice(0, 900);
+    try {
+      var x = new XMLHttpRequest();
+      x.open("POST", "/beacon/V955A-" + stage + "/" + run, false);
+      x.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
+      x.send(msg);
+    } catch (e) {}
+    say(stage + ": " + msg);
+  }
+  function errStr(e) {
+    return (e && e.name) ? (e.name + "|" + String(e.message || "").slice(0, 180)) : String(e);
+  }
+  var origIter = Array.prototype[Symbol.iterator];
+  function poisonIter(plan) {
+    return function () {
+      var arr = this, i = 0;
+      return { next: function () {
+        if (i >= plan.length) return { done: true };
+        var val = plan[i]; i++;
+        return { value: val, done: false };
+      }};
+    };
+  }
+  function restore() { try { Array.prototype[Symbol.iterator] = origIter; } catch (e) {} }
+
+  bks("L", "loaded; ua=" + navigator.userAgent);
+  if (typeof ReadableStream === "undefined") { bks("U", "no ReadableStream"); return; }
+
+  /* Step 1: tee with wrong-shaped plain objects (V954A B2) */
+  var z = null;
+  bks("S1-PRE", "tee wrong-shape poison");
+  try {
+    var s = new ReadableStream({ start: function (c) {} });
+    Array.prototype[Symbol.iterator] = poisonIter([{ fake: 1, tag: "A" }, { fake: 2, tag: "B" }]);
+    try { z = s.tee(); } catch (e) { bks("S1-THROW", errStr(e)); restore(); bks("DONE", "s1-throw"); return; }
+  } catch (e3) { bks("S1-THROW", errStr(e3)); restore(); bks("DONE", "s1-throw"); return; }
+  finally { restore(); }
+  bks("S1-OK", "len=" + (z ? z.length : "null") + ",t0=" + typeof (z&&z[0]) + ",t1=" + typeof (z&&z[1]));
+  if (!z || z.length !== 2) { bks("DONE", "s1-bad"); return; }
+
+  /* Step 2: locked getter on fake branch */
+  bks("S2-PRE", "z[0].locked");
+  try { var l0 = z[0].locked; bks("S2-OK", "locked=" + l0); }
+  catch (e) { bks("S2-THROW", errStr(e)); }
+
+  /* Step 3: cancel() on fake branch (returns promise) */
+  bks("S3-PRE", "z[0].cancel('x')");
+  try {
+    var p = z[0].cancel("x");
+    bks("S3-CALLED", "typeof=" + typeof p);
+    try {
+      if (p && typeof p.then === "function") {
+        p.then(function (v) { bks("S3-RESOLVE", String(v)); }, function (e) { bks("S3-REJECT", errStr(e)); });
+      }
+    } catch (e2) { bks("S3-THEN-THROW", errStr(e2)); }
+  } catch (e) { bks("S3-THROW", errStr(e)); }
+
+  /* Step 4: getReader() on fake branch (z[1]) */
+  bks("S4-PRE", "z[1].getReader()");
+  try { var r = z[1].getReader(); bks("S4-OK", "reader=" + typeof r); }
+  catch (e) { bks("S4-THROW", errStr(e)); }
+
+  /* Step 5: FetchBody clone path with wrong-shape (V954A B3) — already returned cloneOk in V954A;
+     here just confirm again isolated and beacon. */
+  bks("S5-PRE", "Response(stream).clone() wrong-shape");
+  try {
+    var s2 = new ReadableStream({ start: function (c) {} });
+    Array.prototype[Symbol.iterator] = poisonIter([{ fake: 3 }, { fake: 4 }]);
+    try {
+      var resp = new Response(s2);
+      var resp2 = resp.clone();
+      bks("S5-OK", "cloneOk,type=" + (resp2 && resp2.body ? typeof resp2.body : "no-body"));
+    } catch (e) { bks("S5-THROW", errStr(e)); }
+  } catch (e3) { bks("S5-THROW", errStr(e3)); }
+  finally { restore(); }
+
+  /* Step 6: construct Response from fake tee branch? (risky: C++ consumes internal stream) — beaconed */
+  bks("S6-PRE", "new Response(z[0]) with fake-branch stream");
+  try {
+    var resp3 = new Response(z[0]);
+    bks("S6-OK", "ok,body=" + (resp3.body ? typeof resp3.body : "null"));
+  } catch (e) { bks("S6-THROW", errStr(e)); }
+
+  bks("DONE", "complete");
+})();
+</script></body></html>

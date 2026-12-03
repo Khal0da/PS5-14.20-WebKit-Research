@@ -1,6 +1,208 @@
 <!DOCTYPE html>
-<html><head>
-<meta http-equiv="refresh" content="0;url=v660.html?cb=660001">
-<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-</head><body>V656 wide-range coarse mapper</body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>PS5 14.20 - Probe Menu</title>
+<style>
+  body { background:#090b10; color:#e6edf3; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; padding:16px; }
+  h1 { color:#58a6ff; font-size:18px; margin-bottom:6px; }
+  p.sub { color:#8b949e; font-size:12px; margin-bottom:18px; }
+  h2 { color:#39c5bb; font-size:14px; margin-top:20px; margin-bottom:8px; }
+  h3 { color:#8b949e; font-size:12px; margin:14px 0 6px; text-transform:uppercase; letter-spacing:.04em; }
+  a { color:#3fb950; text-decoration:none; display:block; padding:8px 0; border-bottom:1px solid #21262d; font-size:14px; }
+  a:hover { color:#58a6ff; }
+  .sa a { color:#ff9b71; } .sa a:hover { color:#58a6ff; }
+  .sb a { color:#7ee787; } .sb a:hover { color:#58a6ff; }
+  .note { color:#8b949e; font-size:12px; margin:6px 0 10px; line-height:1.5; }
+  .inline { display:inline; border:0; padding:0; font-size:12px; }
+  code { color:#c9d1d9; background:#21262d; padding:1px 5px; border-radius:4px; }
+  details { margin:8px 0 12px; border:1px solid #21262d; border-radius:6px; padding:6px 10px; }
+  summary { color:#58a6ff; cursor:pointer; font-size:13px; padding:4px 0; }
+  .compact a { font-size:13px; padding:5px 0; }
+</style>
+</head>
+<body>
+<h1>PS5 14.20 - Probe Menu</h1>
+<p class="sub">Tunnel: ps5.mutaqan.com &#183; Firmware 14.20 diagnostics &#183; index restructured 2026-11-07 (SA/SB split). <b>Rule:</b> Session A edits only the <b>SA</b> block; Session B edits only the <b>SB</b> block. Finished probes move down within their own session.</p>
+
+<h2 id="new">&#128293; V991&ndash;V1001 &mdash; New probes (TEST LINKS)</h2>
+<div class="compact">
+<p class="note"><b>ابدأ من هنا.</b> كل رابط يحمل <code>cb=</code> ثابتًا حتى تُنسب الـ beacons للـ probe الصحيح عبر <code>run=</code>. شغّل <b>V992</b> أولًا بعد إغلاق المتصفح بالكامل (ASLR جديد)، ثم leak scans. سجلات ما قبل الإصلاح تبقى <code>probe:null</code>؛ ما يأتي بعد الآن فقط يُصنّف تلقائيًا.</p>
+<a href="/probes/canvas-uaf/v1001-fontface-mread.html?cb=1001a&arm=1">V1001A — FontFace two-UAF + #284 — arm=1: تفريغ آمن (ابدأ هنا)</a>
+<a href="/probes/canvas-uaf/v1001-fontface-mread.html?cb=1001a&arm=2">V1001A — arm=2: unicodeRange=512×U+0000-0000 لكشف M (خطر تعطّل)</a>
+<a href="/probes/canvas-uaf/v1001-fontface-mread.html?cb=1001a&arm=3">V1001A — arm=3: سلسلة قراءة عند M+0x30 (خطر)</a>
+<a href="/probes/canvas-uaf/v992-apng-widen.html?cb=992b">V992 &mdash; APNG 321753 widening + vtable/pointer scan (candidate leak &mdash; priority)</a>
+<a href="/probes/canvas-uaf/v1000a-tee-uninit.html?cb=1000a">V1000a &mdash; tee() uninitialized-read scan (new)</a>
+<a href="/probes/canvas-uaf/v999b-f9-determinism.html?cb=999b">V999b &mdash; F9 determinism control (NEGATIVE: ffc8501e is filter noise)</a>
+<a href="/probes/canvas-uaf/v999a-svg-filter-uninit-scan.html?cb=999a">V999a &mdash; SVG filter uninit sweep (NEGATIVE)</a>
+<a href="/probes/canvas-uaf/v998-trunc-png-leakscan.html?cb=998a">V998 &mdash; truncated-PNG leak scan (NEGATIVE: ptrLike=0)</a>
+<a href="/probes/canvas-uaf/v997d-svg-leakscan.html?cb=997d">V997d &mdash; SVG leak scan (NEGATIVE)</a>
+<a href="/probes/canvas-uaf/v997c-toblob-wrf-leakscan.html?cb=997c">V997c &mdash; toBlob / willReadFrequently leak scan (NEGATIVE)</a>
+<a href="/probes/canvas-uaf/v997b-putimagedata-draw-leakscan.html?cb=997b">V997b &mdash; putImageData / draw leak scan (NEGATIVE)</a>
+<a href="/probes/canvas-uaf/v997a-imagebitmap-leakscan.html?cb=997a">V997a &mdash; ImageBitmap leak scan (NEGATIVE)</a>
+<a href="/probes/canvas-uaf/v996-leakscan.html?cb=996a">V996 &mdash; general leak scan</a>
+<a href="/probes/canvas-uaf/v995f-mcache-main.html?cb=995f">V995f &mdash; mcache main dataURL + fonts.add churn</a>
+<a href="/probes/canvas-uaf/v995e-sharedset.html?cb=995e">V995e &mdash; FontFaceSet shared-set</a>
+<a href="/probes/canvas-uaf/v995d-check.html?cb=995d">V995d &mdash; font cache check</a>
+<a href="/probes/canvas-uaf/v995c-diag.html?cb=995c">V995c &mdash; font diagnostic</a>
+<a href="/probes/canvas-uaf/v995-diag.html?cb=995">V995 &mdash; font diagnostic (base)</a>
+<a href="/probes/canvas-uaf/v994c-fontface-diag.html?cb=994c">V994c &mdash; CSSFontFace diagnostic</a>
+<a href="/probes/canvas-uaf/v994b-fontface-diag-mod.html?cb=994bm">V994b-mod &mdash; CSSFontFace diagnostic (modified)</a>
+<a href="/probes/canvas-uaf/v994b-fontface-diag.html?cb=994b">V994b &mdash; CSSFontFace diagnostic</a>
+<a href="/probes/canvas-uaf/v994a-fontface-uaf.html?cb=994a">V994a &mdash; CSSFontFace UAF trigger</a>
+<a href="/probes/canvas-uaf/v993d-pointerscan.html?cb=993d">V993d &mdash; FilterImage pointer scan</a>
+<a href="/probes/canvas-uaf/v993c-wrf.html?cb=993c">V993c &mdash; FilterImage willReadFrequently</a>
+<a href="/probes/canvas-uaf/v993b-filterimage.html?cb=993b">V993b &mdash; FilterImage uninit</a>
+<a href="/probes/canvas-uaf/v993-filterimage.html?cb=993a">V993 &mdash; FilterImage uninit</a>
+<a href="/probes/canvas-uaf/v993-minimal.html?cb=993m">V993-minimal &mdash; minimal reproducer</a>
+<a href="/probes/canvas-uaf/v993-debug.html">V993-debug &mdash; beacon debug (run=debug993, no probe tag)</a>
+<a href="/probes/canvas-uaf/v993-debug2.html">V993-debug2 &mdash; beacon debug via fetch (run=debug993b)</a>
+<a href="/probes/canvas-uaf/v991-apng-official.html?cb=991a">V991 &mdash; official APNG 321753 gate (reference)</a>
+</div>
+
+<h2 id="vc04">V990 &mdash; tail survivor-occupant sweep (priority 2, CVE-2026-43715) — <b>COMPLETE / NEGATIVE</b> (reference)</h2>
+<div class="sa">
+<p class="note"><b>Final result (1357 beacons, 2026-11-12→13):</b> all targeted non-<code>face</code> families died in tail with no <code>SURVIVED</code> and no additional security impact — <code>cssss</code> 0/5, <code>abort</code> 0/5, <code>msgch</code> 0/5, <code>textenc</code> 0/5, <code>textdec</code> 0/5, <code>headers</code> 0/6 (6/6), <code>url</code> 0/6, <code>domrect</code> 0/6, <code>blob</code> 0/6, <code>span</code> 0/6, <code>textnode</code> 0/6. Controls: <code>face</code> survived, <code>none</code> always crashed.</p>
+<p class="note"><b>Methodological limitation:</b> V990 measures tail-gate survival only (not proof of same bmalloc region/size-class/slot capture); negatives cannot distinguish "did not land on slot" from "landed but failed tail layout/gates".</p>
+<p class="note"><b>Conclusion (FontFace/CSSFontFace-only):</b> with V981,V987–V989 and V990 exhausted negative, the primitive remains a logical/CSSOM <code>m_status</code> State Oracle only (no controlled reclaim/write/read/leak, no dangerous consumer misuse). Escalation not claimed.</p>
+<a href="/probes/canvas-uaf/v990-fontface-survivor-sweep.html?reset=1&cb=990">V990 [RESET+RUN] (reference)</a>
+<a href="/probes/canvas-uaf/v990-fontface-survivor-sweep.html?mode=face&reset=1&cb=990">V990 [face] control</a>
+<a href="/probes/canvas-uaf/v990-fontface-survivor-sweep.html?mode=none&reset=1&cb=990">V990 [none] control</a>
+<details>
+<summary>FontFace track results (V989, V988, V987, V986, V985, V984, V983, V975, V973)</summary>
+<div class="compact">
+<a href="/probes/canvas-uaf/v989-fontface-match-reflow-rules.html?reset=1&cb=989">V989 &mdash; NEGATIVE: match/reflow + rule remove/re-add safe</a>
+<a href="/probes/canvas-uaf/v988-fontface-events-clear-reload.html?reset=1&cb=988">V988 &mdash; NEGATIVE: events/clear/re-inject safe</a>
+<a href="/probes/canvas-uaf/v987-fontface-fakeloaded-set-consumers.html?reset=1&cb=987">V987 &mdash; NEGATIVE: FontFaceSet consumers safe</a>
+<a href="/probes/canvas-uaf/v986-fontface-class-oracle-wide.html?reset=1&cb=986">V986 &mdash; no AB class match 128-640 (heap separation likely)</a>
+<a href="/probes/canvas-uaf/v985-fontface-class-oracle.html?reset=1&cb=985">V985 &mdash; no class match 160-224</a>
+<a href="/probes/canvas-uaf/v984-fontface-clean-gate.html?mode=none&reset=1&cb=984">V984 &mdash; tail fatal (gate)</a>
+<a href="/probes/canvas-uaf/v983-fontface-ab192-reclaim.html?case=ctx&reset=1&cb=983">V983 &mdash; AB reclaim crash</a>
+<a href="/probes/canvas-uaf/v975-fontface-tail.html?mode=face&reset=1&cb=975">V975 &mdash; live-face tail survival (status-hit)</a>
+<a href="/probes/canvas-uaf/v973-vc04-dc.html?mode=save&reset=1&cb=973">V973 DC [SAVE]</a>
+</div>
+</details>
+</div>
+</details>
+</div>
+</details>
+</div>
+</details>
+</div>
+</details>
+</div>
+</details>
+</div>
+</details>
+</div>
+<h2 id="sa">&#9654; Session A (SA) - A edits this block only</h2>
+<div class="sa">
+<h3>Active (A)</h3>
+<p class="note"><b>A-track idle.</b> V984A <code>DONE</code> 23:21 UTC: createImageBitmap present; resize/crop/options OK; invalid dims rejected (cropNeg accepted, benign); ImageData OK; malformed Blob bytes rejected (no decode crash); SC transfer+neuter OK. (S1 skipped by probe off-by-one bug.) V958-V984 clean/dead/guarded/FP/closed/partial-uncontrolled. <b>No confirmed primitive.</b> Next (2b): deeper/targeted path needs specific 14.20 PoC/trigger — or say "اكمل + هدف" (e.g. <code>fetch/Response</code> body edges, <code>URL/Blob</code> lifecycle, message/event edges) for V985A.</p>
+
+<details open>
+<summary>SA older / results (A owns)</summary>
+<div class="compact">
+<a href="candidates/v984a-createimagebitmap-edges.html?cb=984">V984A - createImageBitmap edges — DONE 23:21 opts/crop/ID OK, bad dims/malformed-blob rejected, transfer OK (S1 probe-skip bug)</a>
+<a href="candidates/v983a-fontface-ab-parse-edges.html?cb=983">V983A - FontFace AB parse edges — DONE 23:15 (2 runs) all reject NetworkError, no crash</a>
+<a href="candidates/v982a-decompressionstream-edges.html?cb=982">V982A - (De)CompressionStream edges — DONE 23:11 formats OK, 17 malformed handled TypeError, no crash</a>
+<a href="candidates/v981a-apng-oob-image-groom-confirm.html?cb=981a">V981A - APNG 321753 OOB + image/decode groom — DONE 22:55 groom-sensitive but uncontrolled/no anchor</a>
+<a href="candidates/v981b-clone-deserializer-pool-shapes.html?cb=981b">V981B - clone pool/edge-shape canary — DONE 22:55 6 OK, 1 benign (null-proto) fail, no safety signal</a>
+<a href="candidates/v980a-relapse-trigger-surface-canary.html?cb=980">V980A - Relapse trigger-surface canary (14.20) — DONE 22:31 SAFE (history dup OK, MC neuter OK, scope-leak→undefined)</a>
+<a href="candidates/v979a-structured-clone-canary.html?cb=979">V979A - Structured Clone Canary — DONE 2026-11-08 22:22 6/6 no anomaly (semantic; checksum 4498500)</a>
+<a href="candidates/v978a-clone-transfer-rab-worker-edges.html?cb=978">V978A - structuredClone/transfer + RAB + MessagePort/Worker edges — DONE 2026-11-08 17:59 no crash/anomaly (guarded)</a>
+<a href="candidates/v977a-streams-consumer-misuse-v954a.html?cb=977">V977A - Streams consumer misuse (pipeTo/pipeThrough/body/controller) — DONE 23:01 no bypass/crash (pipeTo brand-strict)</a>
+<a href="candidates/v976a-streams-from-byob-consumers.html?cb=976">V976A - Streams deepening (RS.from/BYOB/body tee-pipe/cross-realm) — DONE 22:54 no anomaly (RS.from/BYOB/ByteCtrl absent)</a>
+<a href="candidates/v975a-cve40776-audioworklet-gate.html?cb=975">V975A - CVE-40776 AudioWorklet gate — CLOSED 22:50 (AC/OAC/AWN/SPN all absent; unreachable from JS)</a>
+<a href="candidates/v974a-rab-transfer-promise-groupby-ric-layer.html?cb=974">V974A - AB.resize/TypedArray/Promise+groupBy gates/URL.canParse/rAF/@layer/rects — DONE 22:33 no crash</a>
+<a href="candidates/v973a-domtoken-attrs-selectors-shadow-abort.html?cb=973">V973A - DOMTokenList/attrs/selectors/shadow+slot/AbortSignal/CSS — DONE 22:28 no crash</a>
+<a href="candidates/v972a-compression-canvastext-dom-clone-sanitizer.html?cb=972">V972A - CompressionStream/Canvas text+isPoint/cloneNode/insertAdjacent/Sanitizer-TreeWalker — DONE 21:50 no crash</a>
+<a href="candidates/v971a-intl-url-file-xml-canvaspath-media.html?cb=971">V971A - Intl/objectURL/FileReader/XML+XPath/Path2D/pattern/matchMedia — DONE 21:47 no crash (Seg ok, XSLT absent)</a>
+<a href="candidates/v970a-weakref-formdata-geometry-caches.html?cb=970">V970A - WeakRef/FR/FormData/URL/Req-Res/clone/exotic/DOMMatrix/BC/caches — DONE 21:43 no crash</a>
+<a href="candidates/v969a-encoding-crypto-perf-cssprop-history.html?cb=969">V969A - Encoding/crypto/PerfObserver/registerProperty/History — DONE 21:40 no crash (TDS/TES/subtle/registerProperty present)</a>
+<a href="candidates/v968a-streams-font-typed-message.html?cb=968">V968A - Streams/pipe/FontFaceSet/TypedOM/MessageChannel — DONE 21:33 no crash (S1-S6 safe; RS/pipe/fonts/MC/CTOM all present)</a>
+<a href="candidates/v967a-v956b-groom-confirm.html?cb=967">V967A - V956B groom+variance confirm — DONE 21:27 FP (c0/7f7f7fc0 deterministic across f1-f8×3×groom)</a>
+<a href="candidates/v966a-waapi-observers.html?cb=966">V966A - WAAPI/CSSOM/Observers — DONE 21:22 no crash (S1-S6 safe; animate/RO/IO/MO/adoptedStyleSheets OK)</a>
+<a href="candidates/v965a-filter-uninit-sweep.html?cb=965">V965A - Filter uninit-read sweep — DONE 21:17 no leak (F1 turb noise FP, F9 ptr=pixel misread, F8 ctx.filter skip)</a>
+<a href="candidates/v964a-editing-selection-reentrancy.html?cb=964">V964A - Editing/Selection reentrancy — DONE 21:10 no crash (S1-S6 safe; insertText+input mutated, format OK)</a>
+<a href="candidates/v963a-parser-iterator-adoption.html?cb=963">V963A - DOMParser/iterator/adoption — DONE 21:04 no crash (S1-S6 safe; NodeIterator filter removed B, seen still included LIB)</a>
+<a href="candidates/v962a-range-mutation-reentrancy.html?cb=962">V962A - Range+mutation-event reentrancy — DONE 21:01 no crash (S1-S6 safe; S1 fired=2, S6 ok=6/th=6)</a>
+<a href="candidates/v961a-rab-reentrancy-canary.html?cb=961">V961A - RAB coercion/reentrancy canary — DONE 20:57 no crash (S1-S6 safe; S5 slice byteLen nuance)</a>
+<a href="candidates/v960a-ruby-continuation-268770.html?cb=960">V960A - Ruby continuations 268770/CVE-2024-40782 — DONE 20:52 no crash (reconstructed S1-S5 OK)</a>
+<a href="candidates/v959a-smil-schedule-uaf.html?cb=959">V959A - SMIL F1/302916 schedule-table UAF — DONE 20:46 no crash (S4 trigger OK; SVGSMILElement ISO; deprioritized)</a>
+<a href="candidates/v958a-cve42950-urlparser-uaf.html?cb=958">V958A - CVE-42950 URLParser UAF (bug 263682, fixed 2.44.0) — DONE 20:41 no crash (inconclusive on release; low exploit value)</a>
+<a href="candidates/v957a-webcodecs-325886-gate.html?cb=957">V957A - WebCodecs/325886 gate (CLOSED: all WebCodecs false on 14.20)</a>
+<a href="candidates/v956a-tee-fake-ops.html?cb=956">V956A - tee fake-branch ops (DONE 20:31: all tested paths safe TypeError; escalation low-confidence)</a>
+<a href="candidates/v955a-tee-fake-branch-behavior.html?cb=955">V955A - tee wrong-shape branch behavior (DONE 20:21: no crash; partial disturbed-slot mutation observed)</a>
+<a href="candidates/v954a-cand-tee-sibling-safe.html?cb=954">V954A - tee() sibling safe liveness (LIVE: B1/B2/B3 BUGLIVE=true threw=none; 43705 sibling)</a>
+<a href="candidates/v953a-cve43705-safe.html?cb=953">V953A - CVE-43705 safe liveness (CLOSED: TypeError guard)</a>
+<a href="webgpu/v952-gpu323130-availability.html?cb=952">V952A - WebGPU/323126 gate (CLOSED: no-webgpu)</a>
+<a href="fontface/v951a-fontface-free-canary.html?op=thenable&cb=951">V951A - CSSFontFace 192B canary (dead: ALL-CLEAN n=168)</a> &middot; <a href="fontface/v951a-fontface-free-canary.html?op=reset&cb=951" class="inline">reset</a>
+<a href="canvas-uaf/v933-vector-reclaim.html?op=auto&cb=933">V933A - canvas byte-reclaim canary (IsoHeap decisive)</a> &middot; <a href="canvas-uaf/v933-vector-reclaim.html?reset=1&cb=933" class="inline">reset</a>
+</div>
+</details>
+</div>
+<h2 id="sb">&#9654; Session B (SB) — B edits this block only</h2>
+<div class="sb">
+<h3>Active (B)</h3>
+<a href="canvas-uaf/v956B-filterimage-uninit-read.html?cb=956">V956B - SVG/Canvas filter uninit read (324896/49e831c + v597-style)</a>
+<p class="note">FilterImage copyPixelBuffer uninit-on-fail (324896) + <code>in="nonexistent"</code> SVG filter paths → <code>getImageData</code>. Checks JS-readable unexpected bytes (candidate disclosure). <b>Port/trigger parity unconfirmed</b>; stop if no unexpected bytes/crash. Beacon: <code>V956B-</code>.</p>
+
+<h3>SB recent results</h3>
+<div class="compact">
+<a href="canvas-uaf/v955B-webcodecs-325886-precheck.html?cb=955">V955B - WebCodecs Bug325886 precheck — WebCodecs غير متاح (stop)</a>
+<a href="canvas-uaf/v954B-bmp-rle-abs-oobread.html?cb=954">V954B - BMP RLE4/8/24 absolute-run OOB read (321754-class) — سلبي (anom=0)</a>
+<a href="canvas-uaf/v953B-apng-oob-pointer-harvest.html?cb=953">V953B - APNG OOB pointer-heuristic harvest (321753-class) — لا مرشح pointer مستقر (false positive)</a>
+<a href="canvas-uaf/v952B-bmp-rle24-oobread.html?cb=952">V952B - BMP RLE24 OOB read (321680) — سلبي (00000000)</a>
+</div>
+
+<details>
+<summary>SB archive (APNG 321753-class V938B–V951B, V926B–V936B, blocked) — B owns</summary>
+<div class="compact">
+<a href="canvas-uaf/v951B-apng-decode-variants.html?cb=951">V951B - APNG decode-variant geometry (لا نافذة/سلوك جديد مفيد)</a>
+<a href="canvas-uaf/v950B-apng-oob-churn-groom.html?cb=950">V950B - APNG OOB churn/interleave groom (markers=0, stop)</a>
+<a href="canvas-uaf/v949B-apng-oob-expand.html?cb=949">V949B - APNG OOB expand (لا توسع مفيد)</a>
+<a href="canvas-uaf/v948B-apng-oob-harvest.html?cb=948a">V948B - APNG OOB harvest (تسريب محتوى حي/شظايا نصية)</a>
+<a href="canvas-uaf/v947B-apng-oob-window.html?cb=947">V947B - APNG OOB window (هيكل ثابت + فتحات متغيرة)</a>
+<a href="canvas-uaf/v946B-apng-oob-geometry.html?cb=946">V946B - APNG OOB geometry (يتتبع حد الإطار/stride)</a>
+<a href="canvas-uaf/v945B-apng-oob-image-groom.html?cb=945">V945B - APNG OOB image-path grooming (markers=0)</a>
+<a href="canvas-uaf/v944B-apng-oob-groom.html?cb=944">V944B - APNG OOB grooming (marker=0)</a>
+<a href="canvas-uaf/v943B-apng-oob-qwords.html?cb=943">V943B - APNG OOB 64-bit groupings (متغير)</a>
+<a href="canvas-uaf/v942B-apng-oob-characterize.html?cb=942">V942B - APNG OOB characterize (متغير عبر التكرارات — disclosure مرشح)</a>
+<a href="canvas-uaf/v941B-apng-row-dump.html?cb=941">V941B - APNG row y=0 dump (anomalous bytes)</a>
+<a href="canvas-uaf/v940B-apng-boundary-shift.html?cb=940">V940B - APNG boundary shift (شذوذ غير متسق)</a>
+<a href="canvas-uaf/v939B-apng-boundary-isolate.html?cb=939">V939B - APNG 321753 boundary isolate (ثابت varyN=0)</a>
+<a href="canvas-uaf/v938B-apng-321753-oobread.html?cb=938">V938B - APNG Bug 321753 OOB-read test (شذوذ موضعي)</a>
+<a href="canvas-uaf/v937B-worker-transfer-surface.html?cb=937">V937B - Worker + transfer/clone surface (safe, normal)</a>
+<a href="canvas-uaf/v926B-alias-check.html?cb=926">V926B - alias check (V573) ✅ RECLAIM/ALIAS</a>
+<a href="canvas-uaf/v927B-lineDash-alias-diag.html?cb=927">V927B - lineDash round-trip ✅</a>
+<a href="canvas-uaf/v928B-lineDash-grow-diag.html?cb=928">V928B - lineDash growth ✅</a>
+<a href="canvas-uaf/v929B-writer-on-live-alias.html?cb=929">V929B - path writers on live alias ✅ (ptr unreadable)</a>
+<a href="canvas-uaf/v930B-imageData-alias-surface.html?cb=930">V930B - ImageData surface (diag)</a>
+<a href="canvas-uaf/v931B-putImageData-verify.html?cb=931">V931B - putImageData verify (alpha4 general)</a>
+<a href="canvas-uaf/v932B-alias-surface-sweep.html?cb=932">V932B - surface sweep (normal)</a>
+<a href="canvas-uaf/v933B-alias-render-readback.html?cb=933">V933B - render readback H2 (fingerprint artifact)</a>
+<a href="canvas-uaf/v934B-readback-verify.html?cb=934">V934B - readback verify ✅ normal==alias</a>
+<a href="canvas-uaf/v935B-capability-sweep.html?cb=935">V935B - capability sweep (no WASM/SAB/WebGL/OffscreenCanvas)</a>
+<a href="canvas-uaf/v936B-createImageBitmap-surface.html?cb=936">V936B - createImageBitmap surface (normal)</a>
+<a href="canvas-uaf/v925-postfree-matrix.html?op=auto&cb=930">V925 - post-free survival matrix (blocked)</a>
+<a href="canvas-uaf/v923-roundrect-leak.html?op=auto&amp;cb=929">V923 - roundRect heap-ptr write (crash at canary)</a> · <a href="canvas-uaf/v923-roundrect-leak.html?reset=1&amp;cb=929" class="inline">reset</a>
+<a href="canvas-uaf/v924-moveTo-leak.html?op=auto&cb=929">V924 - moveTo leak fallback</a> · <a href="canvas-uaf/v924-moveTo-leak.html?reset=1&cb=929" class="inline">reset</a>
+<a href="canvas-uaf/v923b-vector-order-verify.html?op=auto&cb=929">V923b - Vector order verified A/B</a> · <a href="canvas-uaf/v923b-vector-order-verify.html?reset=1&cb=929" class="inline">reset</a>
+</div>
+</details>
+</div>
+
+<h2>Reference / harness (shared)</h2>
+<div class="compact">
+<a href="canvas-uaf/v922-toplayout.html?op=auto&amp;cb=929">V922 - user-space width scan (exhausted)</a>
+<a href="canvas-uaf/v921-anchor.html?op=auto&amp;cb=929">V921 - LA48 fixed anchor (disproved)</a>
+<a href="canvas-uaf/v906-slot-steer-oracle.html?op=auto&amp;cb=929">V906 - crash oracle / slot-steer</a>
+<a href="canvas-uaf/v569.html?m=cal&amp;n768=200&amp;cb=929">V569 - UAF trigger + reclaim (cal)</a>
+<a href="../">Repo root</a> · <a href="https://github.com/pastawithpesto/PS5-14.10-Jailbreak-Research">GitHub repo</a>
+<p class="note">Dead ends: <code>docs/DEAD_ENDS.md</code> · Beacon log: <code>host-beacons.log</code></p>
+</div>
+</body>
+</html>

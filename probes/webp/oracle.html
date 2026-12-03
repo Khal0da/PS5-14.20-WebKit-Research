@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>P1A local oracle</title></head>
+<body><pre id="out">boot</pre>
+<script>
+'use strict';
+/* Local oracle: how does THIS engine treat the P1A asset family?
+   Writes results into the DOM (for --dump-dom) and beacons to the local
+   host (for host-beacons.log). Read-only; assets decode in memory only. */
+var O = document.getElementById('out');
+function say(s){ O.textContent += '\n' + s; }
+function bk(tag, body){
+  try{ new Image().src = '/beacon/ORA-' + tag + '?d=' + encodeURIComponent(String(body).slice(0,500)) + '&t=' + Date.now(); }catch(e){}
+}
+var CASES = [
+  { name:'crafted32',  src:'resources/webp-frame-wider-than-canvas.webp' },
+  { name:'control64',  src:'resources/webp-frame-fits-canvas.webp' },
+  { name:'upstream32', src:'resources/awebp-frame-exceeds-canvas.webp' }
+];
+function countOpaque(d, w, y0, y1){
+  var n = 0;
+  for(var y = y0; y < y1; y++) for(var x = 0; x < w; x++)
+    if(d[(y * w + x) * 4 + 3] !== 0) n++;
+  return n;
+}
+var pending = CASES.length;
+CASES.forEach(function(C, i){
+  var im = new Image();
+  im.onload = function(){
+    var c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(im, 0, 0);
+    var d = ctx.getImageData(0, 0, c.width, c.height).data;
+    var line = C.name + ': LOADED natural=' + im.naturalWidth + 'x' + im.naturalHeight +
+      ' inRows=' + countOpaque(d, c.width, 0, Math.min(63, c.height)) +
+      ' overRows=' + countOpaque(d, c.width, 63, c.height);
+    say(line); bk('CASE', line);
+    if(--pending === 0){ say('ORACLE-DONE'); bk('DONE', 'all-cases-settled'); }
+  };
+  im.onerror = function(){
+    var line = C.name + ': LOAD-FAIL (onerror)';
+    say(line); bk('CASE', line);
+    if(--pending === 0){ say('ORACLE-DONE'); bk('DONE', 'all-cases-settled'); }
+  };
+  im.src = C.src + '?q=' + i;
+});
+</script></body></html>

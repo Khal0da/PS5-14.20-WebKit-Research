@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V956A tee fake-branch ops (A)</title>
+</head><body>
+<pre id="out">V956A - step-beaconed ops on V954A-accepted fake ReadableStream branches (A-track). Tests tee()/getReader variants on fake guardedObject. Last *-PRE with no result = crash.</pre>
+<script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out");
+  function say(s) { try { out.textContent += s + "\n"; } catch (e) {} }
+  var run = "r" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  function bks(stage, body) {
+    var msg = String(body == null ? "" : body).slice(0, 900);
+    try { var x = new XMLHttpRequest(); x.open("POST", "/beacon/V956A-" + stage + "/" + run, false);
+      x.setRequestHeader("Content-Type", "text/plain;charset=utf-8"); x.send(msg); } catch (e) {}
+    say(stage + ": " + msg);
+  }
+  function errStr(e) { return (e && e.name) ? (e.name + "|" + String(e.message || "").slice(0, 180)) : String(e); }
+  var origIter = Array.prototype[Symbol.iterator];
+  function poisonIter(plan) { return function () { var i = 0; return { next: function () { if (i >= plan.length) return { done: true }; var v = plan[i++]; return { value: v, done: false }; } }; }; }
+  function restore() { try { Array.prototype[Symbol.iterator] = origIter; } catch (e) {} }
+
+  bks("L", "loaded");
+  if (typeof ReadableStream === "undefined") { bks("U", "no RS"); return; }
+
+  var z = null;
+  bks("S1-PRE", "tee wrong-shape -> fake branches");
+  try {
+    var s = new ReadableStream({ start: function (c) {} });
+    Array.prototype[Symbol.iterator] = poisonIter([{ fake: 1 }, { fake: 2 }]);
+    try { z = s.tee(); } catch (e) { bks("S1-THROW", errStr(e)); restore(); bks("DONE","s1"); return; }
+  } catch (e3) { bks("S1-THROW", errStr(e3)); restore(); bks("DONE","s1"); return; }
+  finally { restore(); }
+  bks("S1-OK", "len=" + z.length);
+  if (!z || z.length !== 2) { bks("DONE","s1bad"); return; }
+
+  /* S2: tee() on fake branch - invokes readableStreamTee builtin on guardedObject (missing globalObject slot) */
+  bks("S2-PRE", "z[0].tee()");
+  try { var z2 = z[0].tee(); bks("S2-OK", "len=" + (z2&&z2.length)); }
+  catch (e) { bks("S2-THROW", errStr(e)); }
+
+  /* S3: getReader with mode byob on fake branch */
+  bks("S3-PRE", "z[1].getReader({mode:'byob'})");
+  try { var r = z[1].getReader({ mode: 'byob' }); bks("S3-OK", typeof r); }
+  catch (e) { bks("S3-THROW", errStr(e)); }
+
+  /* S4: pipeThrough on fake branch (needs {readable,writable}) - binding/builtin path */
+  bks("S4-PRE", "z[0].pipeThrough({readable:new ReadableStream(), writable:new WritableStream()})");
+  try {
+    if (typeof WritableStream === "undefined") { bks("S4-SKIP", "no WritableStream"); }
+    else {
+      var out2 = z[0].pipeThrough({ readable: new ReadableStream({start:function(c){c.close();}}), writable: new WritableStream() });
+      bks("S4-OK", typeof out2);
+    }
+  } catch (e) { bks("S4-THROW", errStr(e)); }
+
+  /* S5: craft richer fake objects (public props shaped like stream internals) - tee/acceptance + locked */
+  bks("S5-PRE", "rich-fake tee (public state/reader/disturbed/readableStreamController props)");
+  try {
+    var fake = { readableStreamController: null, state: "readable", reader: undefined, storedError: undefined, disturbed: false, globalObject: {} };
+    var fake2 = { readableStreamController: null, state: "readable", reader: undefined, storedError: undefined, disturbed: false, globalObject: {} };
+    var s5 = new ReadableStream({ start: function (c) {} });
+    Array.prototype[Symbol.iterator] = poisonIter([fake, fake2]);
+    var z5;
+    try { z5 = s5.tee(); bks("S5-TEE", "len=" + (z5&&z5.length)); } catch (e) { bks("S5-TEE-THROW", errStr(e)); z5 = null; }
+    restore();
+    if (z5 && z5[0]) {
+      bks("S5-PRE2", "rich-fake locked/cancel");
+      try { bks("S5-LOCKED", "locked=" + z5[0].locked); } catch (e) { bks("S5-LOCKED-THROW", errStr(e)); }
+      try { z5[0].cancel("r"); bks("S5-CANCEL-CALLED", "ok"); } catch (e) { bks("S5-CANCEL-THROW", errStr(e)); }
+    }
+  } catch (e3) { bks("S5-THROW", errStr(e3)); restore(); }
+
+  bks("DONE", "complete");
+})();
+</script></body></html>

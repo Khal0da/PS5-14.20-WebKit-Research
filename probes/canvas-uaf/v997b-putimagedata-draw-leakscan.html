@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v997b-putimagedata-draw-leakscan</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '997b');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+function scanBytes(u8, limit){
+  limit = limit || u8.length;
+  var nonZero = 0, firstNZ = -1, samples = [];
+  var max = Math.min(limit, u8.length);
+  for (var i=0;i<max;i++){
+    if (u8[i] !== 0){
+      nonZero++;
+      if (firstNZ < 0) firstNZ = i;
+      if (samples.length < 12) samples.push(i+":"+u8[i]);
+    }
+  }
+  var ptrLike = 0;
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  for (var off=0; off + 8 <= max; off += 8){
+    try {
+      var lo = dv.getUint32(off, true), hi = dv.getUint32(off+4, true);
+      if (hi >= 0 && hi <= 0x0000ffff){
+        var val = hi * 0x100000000 + lo;
+        if (val >= 0x100000000 && val < 0x900000000) ptrLike++;
+      }
+    } catch(e){}
+  }
+  return {len:u8.length, scanned:max, nonZero:nonZero, firstNZ:firstNZ, ptrLike:ptrLike, samples:samples};
+}
+function logTest(name, obj){ bk('TEST', name + '|' + JSON.stringify(obj)); }
+
+function run(){
+  bk('BOOT','v997b putImageData/draw leakscan run='+RUN);
+  var caps = {canvas2d:false, imageDataCtor:(typeof ImageData!=='undefined')};
+  try { caps.canvas2d = !!document.createElement('canvas').getContext('2d'); } catch(e){ caps.canvas2d='err'; }
+  bk('CAPS', JSON.stringify(caps));
+  if (!caps.canvas2d){ bk('VERDICT','NO_CANVAS'); flush(); return; }
+
+  // 1) putImageData full from zeroed ImageData
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    var id=ctx.createImageData(64,64);
+    ctx.putImageData(id,0,0);
+    logTest('put_full_zero', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','put_full_zero|'+String(e)); }
+
+  // 2) putImageData partial dirty rect
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    var id=ctx.createImageData(64,64);
+    ctx.putImageData(id,0,0, 10,10,20,20);
+    logTest('put_dirty_rect', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','put_dirty_rect|'+String(e)); }
+
+  // 3) putImageData at negative offset
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    var id=ctx.createImageData(32,32);
+    ctx.putImageData(id,-8,-8);
+    logTest('put_neg_offset', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','put_neg_offset|'+String(e)); }
+
+  // 4) createImageData(w,h) vs (imagedata) and put back
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    var id1=ctx.getImageData(0,0,64,64);
+    var id2=ctx.createImageData(id1);
+    ctx.putImageData(id2,0,0);
+    logTest('create_from_imagedata_put', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','create_from_imagedata_put|'+String(e)); }
+
+  // 5) drawImage canvas->canvas scaled
+  try {
+    var src=document.createElement('canvas'); src.width=32; src.height=32; var sctx=src.getContext('2d');
+    sctx.clearRect(0,0,32,32); sctx.fillStyle='rgba(1,2,3,255)'; sctx.fillRect(0,0,4,4);
+    var dst=document.createElement('canvas'); dst.width=64; dst.height=64; var dctx=dst.getContext('2d');
+    dctx.clearRect(0,0,64,64);
+    dctx.drawImage(src,0,0,32,32, 0,0,64,64);
+    logTest('draw_scale_up', scanBytes(dctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','draw_scale_up|'+String(e)); }
+
+  // 6) drawImage self-copy region
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64); ctx.fillStyle='rgba(9,8,7,255)'; ctx.fillRect(0,0,8,8);
+    ctx.drawImage(c,0,0,16,16, 16,16,16,16);
+    logTest('draw_self_copy', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','draw_self_copy|'+String(e)); }
+
+  // 7) multiple put/get cycles (reuse)
+  try {
+    var c=document.createElement('canvas'); c.width=128; c.height=128; var ctx=c.getContext('2d');
+    var agg={nonZero:0,ptrLike:0,rounds:0};
+    for (var r=0;r<10;r++){
+      ctx.clearRect(0,0,128,128);
+      var id=ctx.createImageData(128,128);
+      if (r%2===0) ctx.putImageData(id,0,0); else ctx.putImageData(id,0,0, 5,5,50,50);
+      var s=scanBytes(ctx.getImageData(0,0,128,128).data, 200000);
+      agg.nonZero+=s.nonZero; agg.ptrLike+=s.ptrLike; agg.rounds++;
+    }
+    bk('ROUND10', JSON.stringify(agg));
+  } catch(e){ bk('TEST_ERR','round10|'+String(e)); }
+
+  // 8) putImageData with source image data larger than canvas dirty subset
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    var id=ctx.createImageData(128,128);
+    ctx.putImageData(id, -32, -32, 32,32,64,64);
+    logTest('put_large_src_dirty', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','put_large_src_dirty|'+String(e)); }
+
+  // 9) getImageData after globalCompositeOperation changes
+  try {
+    var c=document.createElement('canvas'); c.width=64; c.height=64; var ctx=c.getContext('2d');
+    ctx.clearRect(0,0,64,64);
+    ctx.globalCompositeOperation='copy';
+    ctx.fillStyle='rgba(0,0,0,0)'; ctx.fillRect(0,0,64,64);
+    logTest('gco_copy_clear', scanBytes(ctx.getImageData(0,0,64,64).data));
+  } catch(e){ bk('TEST_ERR','gco_copy_clear|'+String(e)); }
+
+  bk('SUMMARY','done');
+  bk('VERDICT','LEAKSCAN_COMPLETE');
+  flush();
+}
+
+run();
+</script>
+</body></html>

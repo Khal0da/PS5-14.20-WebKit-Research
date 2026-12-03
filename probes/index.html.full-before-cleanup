@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>PS5 14.20 - Probe Menu</title>
+<style>
+  body { background:#090b10; color:#e6edf3; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; padding:16px; }
+  h1 { color:#58a6ff; font-size:18px; margin-bottom:22px; }
+  h2 { color:#39c5bb; font-size:14px; margin-top:22px; margin-bottom:8px; }
+  a { color:#3fb950; text-decoration:none; display:block; padding:9px 0; border-bottom:1px solid #21262d; font-size:15px; }
+  a:hover { color:#58a6ff; }
+  .warn { color:#d29922; font-size:12px; margin:8px 0; }
+  .ok { color:#3fb950; font-size:12px; margin:8px 0; }
+  code { color:#c9d1d9; background:#21262d; padding:2px 6px; border-radius:4px; }
+</style>
+</head>
+<body>
+<h1>PS5 14.20 - Probe Menu</h1>
+<p>Tap in order. After a crashed run the page reloads here: just tap the next link.</p>
+
+<h2>Reset</h2>
+<a href="streams/v695.html?op=reset&cb=60">RESET - all guards</a>
+
+<h2>V695 - streams premise (harmless, no trigger)</h2>
+<a href="streams/v695.html?op=iter&once=1&cb=251">1) iter - does tee() use Array.prototype[Symbol.iterator]?</a>
+<p class="warn">Read <code>fired</code>: 0 = tee() is a pure JS builtin, so the documented tee()/fromObject bug family does not exist on 14.20. &gt;=1 = the C++ converter path is real and the OOB read deserves a grooming probe.</p>
+
+<p class="ok">Canvas getContext UAF: closed as isoheap-isolated (V694 deep712/deep768 crashed, ctl succeeded). No further Canvas links.</p>
+
+<h2>Ordered run (run in this order)</h2>
+<a href="canvas-uaf/v592-ctl.html?op=reclaimread&n=16&reset=1&once=1&cb=11">1) reclaimread n=16 - read all 5 state fields (read-only)</a>
+<a href="canvas-uaf/v592.html?stage=5&noretry=1&cb=24">2) STG5 - trigger + spray + post-read (NO pre-read)</a>
+<a href="canvas-uaf/v592.html?stage=5&spray=100&noretry=1&cb=25">2b) STG5 spray=100 - reduced spray (OOM fix)</a>
+<a href="canvas-uaf/v689.html?op=js&n=16&once=1&cb=111">3) V689 js - JS-level access only</a>
+<a href="canvas-uaf/v689.html?op=scan&n=16&once=1&cb=118">4) V689 scan - heavy GC + scan buffers</a>
+<p class="warn">Run one at a time. A crash reloads the page: just tap the next link.</p>
+
+<h2>V689 remaining canaries (session B)</h2>
+<a href="canvas-uaf/v689.html?op=lw0&n=16&once=1&cb=112">lw0 - lineWidth = 0 (early return)</a>
+<a href="canvas-uaf/v689.html?op=restore&n=16&once=1&cb=113">restore - restore() (early return)</a>
+<a href="canvas-uaf/v689.html?op=save&n=16&once=1&cb=114">save - save()</a>
+<a href="canvas-uaf/v689.html?op=bg&n=16&once=1&cb=115">bg - beginPath()</a>
+<a href="canvas-uaf/v689.html?op=attr&n=16&once=1&cb=116">attr - getContextAttributes()</a>
+<a href="canvas-uaf/v689.html?op=canvas&n=16&once=1&cb=117">canvas - ctx.canvas</a>
+<p class="warn">js survived (tag=CanvasRenderingContext2D). scan crashed (OBLOCK). lw0/restore/save/bg/attr/canvas: run once each.</p>
+
+<h2>V682 unresolved (session B)</h2>
+<a href="canvas-uaf/v682-span.html?op=walk&t=text&a=704&ctx=24&cb=240">V682 text a=704 - isolated re-run (crashed once)</a>
+
+<h2>Live sanity</h2>
+<a href="canvas-uaf/v592-ctl.html?op=ping&reset=1&once=1&cb=10">ping - liveness check</a>
+</body>
+</html>

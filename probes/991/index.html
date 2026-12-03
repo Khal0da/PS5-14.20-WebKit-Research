@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>P991 — فحص الاتصال</title>
+<style>
+body{background:#090b10;color:#e6edf3;font:16px/1.6 system-ui,Segoe UI,Arial;margin:0;padding:24px}
+h1{font-size:20px;color:#7ee787}
+a{display:block;margin:14px 0;padding:16px 18px;border:1px solid #2d3a4d;border-radius:12px;
+  background:#111722;color:#9ecbff;text-decoration:none;font-weight:700;font-size:18px}
+a:active{background:#1b2a3f}
+.ok{color:#7ee787;font-weight:800;font-size:22px}
+.bad{color:#ff7b72;font-weight:800;font-size:22px}
+code{color:#d2a8ff;word-break:break-all}
+pre{background:#0d1117;border:1px solid #22303f;border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap}
+</style></head><body>
+<h1>P991 — هل تصل الصفحة إلى الخادم؟</h1>
+<div id="st" class="bad">جارٍ الإرسال…</div>
+<a href="/probes/canvas-uaf/v991-apng-official.html?reset=1&cb=991a&fresh=991">1. V991 load A (official64 + wide + controls)</a>
+<a href="/probes/canvas-uaf/v991-apng-official.html?reset=1&cb=991b&fresh=991">2. V991 load B</a>
+<a href="/probes/canvas-uaf/v991-apng-official.html?reset=1&cb=991c&fresh=991">3. V991 load C</a>
+<a href="/probes/canvas-uaf/v991-apng-official.html?ext=1&cb=991f&fresh=991">4. V991 ext — wide2048 (نافذة 6KB)</a>
+<h1 style="margin-top:26px">بيانات الصفحة</h1>
+<pre id="info"></pre>
+<script>
+var ST = document.getElementById('st');
+var INFO = document.getElementById('info');
+var id = (Date.now().toString(36)) + '-' + Math.random().toString(36).slice(2, 7);
+var sent = 0, acks = 0;
+function info() {
+  INFO.textContent = 'href=' + location.href + '\nua=' + navigator.userAgent +
+    '\norigin=' + location.origin + '\nt=' + Date.now() + '\nid=' + id;
+}
+info();
+function bk(tag, body) {
+  try {
+    var im = new Image();
+    im.onload = im.onerror = function () { acks++; upd(); };
+    im.src = '/beacon/' + tag + '?d=' + encodeURIComponent(body) + '&t=' + Date.now() + '&s=1&id=' + id;
+    sent++;
+  } catch (e) {}
+}
+function upd() {
+  if (sent === 0) return;
+  ST.className = acks > 0 ? 'ok' : 'bad';
+  ST.textContent = acks > 0
+    ? ('تم الإرسال — ' + acks + '/' + sent + ' وصل الخادم ✔  (افتح رابطًا بالأعلى)')
+    : ('أُرسل ' + sent + ' بلا تأكيد — قد تكون الشبكة مقطوعة');
+}
+bk('P991-BOOT', 'boot|href=' + location.href + '|id=' + id);
+setTimeout(function () { bk('P991-TICK', 'tick|ms=1500|id=' + id); }, 1500);
+setTimeout(function () { bk('P991-ALIVE', 'alive|ms=4000|id=' + id); }, 4000);
+window.addEventListener('error', function (e) { bk('P991-ERR', 'err|' + (e.message || '') + '|' + (e.filename || '')); });
+</script>
+</body></html>

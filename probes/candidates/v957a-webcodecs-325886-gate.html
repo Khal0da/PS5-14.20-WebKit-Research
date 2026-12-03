@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V957A WebCodecs/325886 gate (PS5 14.20)</title>
+</head><body>
+<pre id="out">V957A - WebCodecs availability gate for bug 325886 (uninit leak via VP9 10-bit decode -> encode, CVPixelBuffer/Apple path). Detection only; NO decode/encode trigger.</pre>
+<script>
+(function(){
+  'use strict';
+  var O=document.getElementById('out');
+  function say(s){ try{ O.textContent+='\n'+s; }catch(e){} }
+  function bks(tag, body){
+    var u='/beacon/V957A-'+tag+'?d='+encodeURIComponent(String(body==null?'':body).slice(0,1400))+'&t='+Date.now()+'&s=1';
+    try{ var x=new XMLHttpRequest(); x.open('GET',u,false); x.send(null);}catch(e){}
+  }
+  function has(n){ try{ return typeof globalThis[n]!=='undefined'; }catch(e){ return false; } }
+  bks('BOOT','ua='+((navigator.userAgent||'').slice(0,120)));
+  var caps={
+    VideoDecoder:has('VideoDecoder'), VideoEncoder:has('VideoEncoder'),
+    VideoFrame:has('VideoFrame'), EncodedVideoChunk:has('EncodedVideoChunk'),
+    AudioDecoder:has('AudioDecoder'), AudioEncoder:has('AudioEncoder'),
+    ImageDecoder:has('ImageDecoder')
+  };
+  say(JSON.stringify(caps));
+  bks('CAP', JSON.stringify(caps));
+  var vd = caps.VideoDecoder && VideoDecoder && typeof VideoDecoder.isConfigSupported==='function';
+  var ve = caps.VideoEncoder && VideoEncoder && typeof VideoEncoder.isConfigSupported==='function';
+  say('VD.isConfigSupported='+vd+' VE.isConfigSupported='+ve);
+  bks('SUPPORT_FN','vd='+vd+',ve='+ve);
+  if(!caps.VideoDecoder || !caps.VideoEncoder){ bks('DONE','no-webcodecs'); say('CLOSED on 14.20 (WebCodecs absent/partial) - 325886 trigger path unavailable'); return; }
+  var done=0;
+  function fin(msg){ if(done++) return; bks('DONE',msg); say(msg); }
+  try{
+    var p1 = VideoDecoder.isConfigSupported({codec:'vp09.00.10.08'}); /* VP9 profile 0 10-bit-ish hint */
+    var p2 = VideoEncoder.isConfigSupported({codec:'vp8', width:320, height:240, bitrate:100000, framerate:30});
+    Promise.all([p1,p2]).then(function(r){
+      var d=r[0]&&r[0].supported, e=r[1]&&r[1].supported;
+      bks('CFG','vp9dec10='+d+',vp8enc='+e);
+      fin('webcodecs-present; vp9dec10='+d+',vp8enc='+e+' (325886 still Apple/CVPixelBuffer-path; not proven same on PS5)');
+    }, function(e){ bks('CFG_ERR', String(e&&(e.name||e.message||e))); fin('webcodecs-present; config-check-err'); });
+  }catch(e){ bks('CFG_THROW', String(e&&(e.name||e.message||e))); fin('webcodecs-present; config-throw'); }
+  setTimeout(function(){ fin('timeout'); }, 4000);
+})();
+</script></body></html>

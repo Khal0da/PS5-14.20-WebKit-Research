@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P1A — WebP misindex signature</title></head>
+<body><pre id="out">P1A — WebP frame/canvas misindex signature (read-only; in-bounds by construction; no scan, no spray)</pre>
+<script>
+'use strict';
+/*
+ * P1A: does the 14.20 WEBPImageDecoder copy an ANMF frame using the
+ * canvas-clipped frame rect as if it were the frame's width?
+ *
+ * Source: Source/WebCore/platform/image-decoders/webp/WEBPImageDecoder.cpp
+ *   applyPostProcessing():  loops x < decodedWidth (frame width)
+ *                           writes pixelAt(left + x, top + y)
+ *   initFrameBuffer():      frameRect = ANMF rect intersected with VP8X canvas
+ * Upstream fix 3f8ee96594 (bug 321749) clamps the copy to frameRect.
+ *
+ * The assets in resources/ are the upstream 63x63 ten-frame animation with only
+ * the VP8X canvas rewritten:
+ *   webp-frame-wider-than-canvas.webp  32x124 canvas, 63x63 frames
+ *   webp-frame-fits-canvas.webp        64x124 canvas, 63x63 frames  (control)
+ *
+ * On the vulnerable decoder the 32-wide canvas is written with 63-wide rows,
+ * stride 32. Max written index = 62*32 + 62 = 2046 in a 32*124 = 3968 pixel
+ * buffer, so every write is still inside the backing store. This probe can
+ * therefore distinguish vulnerable from fixed WITHOUT performing an OOB write.
+ *
+ * Expected pixel counts (opaque pixels):
+ *   crafted 32x124  rows 0..62  = 2016   rows 63..123 = 31 on vulnerable, 0 on fixed
+ *   control 64x124  rows 0..62  = 3969   rows 63..123 = 0 on both
+ *
+ * This probe proves only that the misindexed copy ran. It is the precondition
+ * for the OOB write, not the OOB write itself.
+ */
+var O = document.getElementById('out');
+function say(s){ O.textContent += '\n' + s; }
+function qs(k,d){
+  try{ var m = location.search.match(new RegExp('[?&]' + k + '=([^&]+)')); return m ? decodeURIComponent(m[1]) : d; }
+  catch(e){ return d; }
+}
+var RUN = qs('cb', 'r' + Math.floor(Math.random() * 1e6));
+function bk(tag, body){
+  try{ new Image().src = '/beacon/P1A-' + tag + '?d=' + encodeURIComponent(String(body).slice(0,700)) + '&t=' + Date.now() + '&s=1'; }catch(e){}
+}
+
+var CASES = [
+  { name:'crafted32', src:'resources/webp-frame-wider-than-canvas.webp', W:32, H:124,
+    expectIn:2016, expectOver:[31,0], note:'frame 63x63 > canvas width 32' },
+  { name:'control64', src:'resources/webp-frame-fits-canvas.webp', W:64, H:124,
+    expectIn:3969, expectOver:[0],    note:'frame 63x63 fits canvas width 64' }
+];
+
+function loadImg(src, n){
+  return new Promise(function(res, rej){
+    var im = new Image();
+    im.onload = function(){ res(im); };
+    im.onerror = function(){ rej(new Error('load-fail')); };
+    im.src = src + '?cb=' + RUN + '_' + n + '_' + Math.random();
+  });
+}
+
+function countOpaque(d, w, y0, y1, h){
+  var n = 0;
+  for(var y = y0; y < y1; y++){
+    for(var x = 0; x < w; x++){
+      if(d[(y * w + x) * 4 + 3] !== 0) n++;
+    }
+  }
+  return n;
+}
+
+// Draw with an explicit clear, then count. Repeating this catches a decode that
+// only completes on a later draw.
+function measure(im, C){
+  var c = document.createElement('canvas');
+  c.width = im.naturalWidth; c.height = im.naturalHeight;
+  var ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.drawImage(im, 0, 0);
+  var d = ctx.getImageData(0, 0, c.width, c.height).data;
+  return {
+    w: c.width, h: c.height,
+    rowsIn: countOpaque(d, c.width, 0, Math.min(63, c.height), c.height),
+    rowsOver: countOpaque(d, c.width, 63, c.height, c.height)
+  };
+}
+
+(async function(){
+  bk('BOOT', RUN + '|read-only|assets=2|in-bounds-by-construction|no-oob|no-scan');
+  var res = {}, errs = 0;
+
+  for(var i = 0; i < CASES.length; i++){
+    var C = CASES[i];
+    try{
+      var im = await loadImg(C.src, i);
+      var nw = im.naturalWidth, nh = im.naturalHeight;
+      var m1 = measure(im, C);
+      var m2 = measure(im, C);
+      var m3 = measure(im, C);
+      res[C.name] = { nw:nw, nh:nh, m1:m1, m2:m2, m3:m3 };
+      bk('CASE', RUN + '|' + C.name + '|nw=' + nw + '|nh=' + nh +
+         '|in=' + m1.rowsIn + '/' + m2.rowsIn + '/' + m3.rowsIn +
+         '|over=' + m1.rowsOver + '/' + m2.rowsOver + '/' + m3.rowsOver +
+         '|' + C.note);
+      say(C.name + ': natural=' + nw + 'x' + nh +
+          ' in=' + m1.rowsIn + ',' + m2.rowsIn + ',' + m3.rowsIn +
+          ' over=' + m1.rowsOver + ',' + m2.rowsOver + ',' + m3.rowsOver);
+    }catch(e){
+      errs++;
+      bk('CASE-ERR', RUN + '|' + C.name + '|' + String(e && e.message || e).slice(0,120));
+      say(C.name + ': ERROR ' + e);
+    }
+  }
+
+  var crafted = res.crafted32, control = res.control64;
+  var verdict = 'INVALID', detail = 'missing-case';
+
+  if(crafted && control){
+    var cOver = Math.max(crafted.m1.rowsOver, crafted.m2.rowsOver, crafted.m3.rowsOver);
+    var kOver = Math.max(control.m1.rowsOver, control.m2.rowsOver, control.m3.rowsOver);
+    var kIn   = Math.max(control.m1.rowsIn, control.m2.rowsIn, control.m3.rowsIn);
+    var cIn   = Math.max(crafted.m1.rowsIn, crafted.m2.rowsIn, crafted.m3.rowsIn);
+
+    var sizeOk = crafted.nw === 32 && crafted.nh === 124 && control.nw === 64 && control.nh === 124;
+    var controlDecoded = kIn >= 3000;   // 3969 expected; allow for one stale row
+    var craftedDecoded = cIn >= 1500;   // 2016 expected
+
+    if(!sizeOk || !controlDecoded || !craftedDecoded)
+      verdict = 'INVALID';
+    else if(kOver !== 0)
+      verdict = 'INVALID';              // control must never spill
+    else if(cOver >= 1 && cOver <= 63)
+      verdict = 'MISINDEX_PRESENT';
+    else if(cOver > 63)
+      verdict = 'UNEXPECTED';
+    else
+      verdict = 'NO_MISINDEX';          // fixed, or decoder path not reached
+
+    detail = 'sizeOk=' + (sizeOk ? 1 : 0) +
+             '|ctrlIn=' + kIn + '|craftIn=' + cIn +
+             '|ctrlOver=' + kOver + '|craftOver=' + cOver +
+             '|expectCraftOver=31(vuln)/0(fixed)';
+  }
+
+  bk('VERDICT', RUN + '|' + verdict + '|' + detail + '|errs=' + errs);
+  bk('DONE', RUN + '|complete');
+  say('\nVERDICT ' + verdict + '  ' + detail);
+  say('MISINDEX_PRESENT only proves the pre-fix copy ran; it does not perform or prove an OOB write.');
+})().catch(function(e){
+  bk('FATAL', RUN + '|' + String(e && e.message || e).slice(0,160));
+  say('fatal ' + e);
+});
+</script>
+</body></html>

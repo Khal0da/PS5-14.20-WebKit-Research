@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V999B F9 chain determinism scan</title>
+</head><body>
+<pre id="out">V999B - feTurbulence+feDisplacementMap determinism/pointer-like scan</pre>
+<canvas id="cv" width="64" height="64" style="position:absolute;left:-9999px"></canvas>
+<script>
+(function(){
+  'use strict';
+  function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+  var RUN = qs('cb', '999b');
+  var out=document.getElementById('out'), cv=document.getElementById('cv');
+  var ctx=null; try{ ctx=cv.getContext('2d',{willReadFrequently:true}); }catch(e){ try{ ctx=cv.getContext('2d'); }catch(e2){} }
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  function bk(tag, msg){ var body=String(msg==null?'':msg).slice(0,1200); say(tag+'|'+body); try{ var im=new Image(); im.src='/beacon/'+encodeURIComponent(tag)+'?d='+encodeURIComponent(body)+'&t='+Date.now()+'&s=1&run='+encodeURIComponent(RUN); }catch(e){} }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function hex2(n){ n=n>>>0; var s=n.toString(16); return ('00000000'+s).slice(-8); }
+  function svgToImg(svgStr, cb){ var img=new Image(); img.onload=function(){ cb(null,img); }; img.onerror=function(e){ cb(e||'err'); }; try{ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgStr); }catch(e){ cb(e); } }
+  function scanWords(u8){
+    var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+    var ptrs=[], words=[];
+    // sample every 8 bytes across buffer (full scan, 64x64x4=16384 bytes => 2048 words)
+    for(var off=0; off+8<=u8.length; off+=8){
+      var lo=dv.getUint32(off,true), hi=dv.getUint32(off+4,true);
+      if ((lo|hi)!==0){
+        if (words.length < 24) words.push(off+':'+hex2(hi)+hex2(lo));
+        if (hi>=0 && hi<=0x00007fff && !(lo===0xc0c0c0c0 && hi===0xc0c0c0c0)){
+          ptrs.push(off+':'+hex2(hi)+hex2(lo));
+        }
+      }
+    }
+    // checksum
+    var sum=0; for(var i=0;i<u8.length;i++) sum = (((sum*31)>>>0) + u8[i]) >>> 0;
+    return {sum:sum>>>0, nz: (function(){var n=0; for(var i=0;i<u8.length;i++) if(u8[i]) n++; return n;})(), ptrs:ptrs, words:words};
+  }
+  function runCase(id, svg, times, cb){
+    var results=[]; var i=0;
+    function step(){
+      if(i>=times){
+        // compare
+        var sums = results.map(function(r){return r.sum;});
+        var ptrSigs = results.map(function(r){return r.ptrs.join(',');});
+        var allSameSum = sums.every(function(s){return s===sums[0];});
+        var allSamePtrs = ptrSigs.every(function(s){return s===ptrSigs[0];});
+        var anyPtrs = results.some(function(r){return r.ptrs.length>0;});
+        bk(id+'-CMP', JSON.stringify({times:times, sums:sums, allSameSum:allSameSum, anyPtrs:anyPtrs, allSamePtrs:allSamePtrs, ptrCounts:results.map(function(r){return r.ptrs.length;}), ptr0:(results[0]?results[0].ptrs.slice(0,8):[])}));
+        return cb();
+      }
+      svgToImg(svg, function(e,img){
+        if(e){ bk(id+'-ERR', 'iter='+i+' load:'+err(e)); i++; return setTimeout(step,30); }
+        try{
+          ctx.clearRect(0,0,cv.width,cv.height);
+          ctx.drawImage(img,0,0);
+          var d=ctx.getImageData(0,0,cv.width,cv.height).data;
+          var r=scanWords(d);
+          results.push(r);
+          bk(id+'-IT', JSON.stringify({i:i,sum:r.sum,nz:r.nz,ptrCount:r.ptrs.length,ptrs:r.ptrs.slice(0,8),words:r.words.slice(0,8)}));
+        }catch(ex){ bk(id+'-THROW','iter='+i+' '+err(ex)); }
+        i++; setTimeout(step,40);
+      });
+    }
+    step();
+  }
+
+  bk('BOOT','v999b F9 determinism scan run='+RUN);
+  if(!ctx){ bk('VERDICT','NO_CTX'); bk('DONE','x'); return; }
+
+  var svg1 = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><filter id="f"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="20"/></filter><rect width="64" height="64" fill="rgb(30,80,200)" filter="url(#f)"/></svg>';
+  var svg2 = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><filter id="f"><feTurbulence type="turbulence" baseFrequency="0.05" numOctaves="2" seed="99" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="20"/></filter><rect width="64" height="64" fill="rgb(30,80,200)" filter="url(#f)"/></svg>';
+
+  var queue=[
+    function(next){ bk('CASE','F9-seed-default x5'); runCase('F9A', svg1, 5, next); },
+    function(next){ bk('CASE','F9-seed-99 x5'); runCase('F9B', svg2, 5, next); },
+    function(next){ bk('CASE','F9-seed-default-again x3'); runCase('F9C', svg1, 3, next); }
+  ];
+  var qi=0;
+  function go(){ if(qi>=queue.length){ bk('SUMMARY','done'); bk('VERDICT','DETERMINISM_CHECK_COMPLETE'); bk('DONE','complete'); return; } queue[qi++](go); }
+  go();
+})();
+</script></body></html>

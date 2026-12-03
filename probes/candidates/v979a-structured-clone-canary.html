@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V979A - Structured Clone Canary (A)</title>
+<style>
+body { background:#0b0e14; color:#d7e0ea; font:14px monospace; padding:18px; }
+h2 { color:#67d5ff; }
+#log { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
+</style>
+</head>
+<body>
+<h2>V979A — Structured Clone Canary</h2>
+<div id="status">Initializing...</div>
+<pre id="log"></pre>
+<script>
+(function () {
+  'use strict';
+  var log = document.getElementById("log");
+  var status = document.getElementById("status");
+  var run = "r" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  function say(s) { try { log.textContent += s + "\n"; } catch (e) {} }
+  function bks(stage, body) {
+    var msg = String(body == null ? '' : body).slice(0, 900);
+    try {
+      var x = new XMLHttpRequest();
+      x.open('POST', '/beacon/V979A-' + stage + '/' + run, false);
+      x.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+      x.send(msg);
+    } catch (e) {}
+    say(stage + ': ' + msg);
+  }
+  function done(r) { bks('DONE', r || 'complete'); }
+
+  window.onerror = function (msg, src, line) { bks('ERR', 'onerror:' + String(msg) + '@' + line); };
+
+  bks('BOOT', 'ua=' + String(navigator.userAgent || '').slice(0, 120));
+  bks('S0-PRE', 'gates');
+  bks('S0-OK', 'structuredClone=' + (typeof structuredClone));
+  status.textContent = 'Running...';
+
+  if (typeof structuredClone !== "function") {
+    bks('ABORT', 'API unavailable');
+    status.textContent = "UNSUPPORTED";
+    done('unsupported');
+    return;
+  }
+
+  var results = {};
+  function test(name, fn) {
+    bks('T-PRE', name);
+    try {
+      results[name] = fn();
+      bks('T-OK', name);
+    } catch (e) {
+      results[name] = false;
+      bks('T-FAIL', name + ': ' + String(e && e.message || e).slice(0, 200));
+    }
+  }
+
+  // Test 1: cyclic references
+  test("Cyclic graph identity", function () {
+    var a = {};
+    var b = { parent: a };
+    a.child = b;
+    a.self = a;
+    var c = structuredClone(a);
+    if (c === a) throw Error("Original reference");
+    if (c.self !== c) throw Error("Cycle mismatch");
+    if (c.child.parent !== c) throw Error("Parent mismatch");
+    return true;
+  });
+
+  // Test 2: shared object identity
+  test("Shared reference preservation", function () {
+    var shared = { value: 0x12345678 };
+    var source = { first: shared, second: shared };
+    var copy = structuredClone(source);
+    if (copy.first !== copy.second) throw Error("Alias mismatch");
+    if (copy.first === shared) throw Error("Unexpected original reference");
+    return true;
+  });
+
+  // Test 3: TypedArray clone integrity
+  test("TypedArray integrity", function () {
+    var source = new Uint32Array(256);
+    for (var i = 0; i < source.length; i++) source[i] = (i * 0x10203) >>> 0;
+    var copy = structuredClone(source);
+    if (!(copy instanceof Uint32Array)) throw Error("Wrong type");
+    if (copy.length !== source.length) throw Error("Length mismatch");
+    for (var j = 0; j < source.length; j++) { if (copy[j] !== source[j]) throw Error("Data mismatch at " + j); }
+    return true;
+  });
+
+  // Test 4: Transfer semantics
+  test("ArrayBuffer transfer", function () {
+    var buffer = new ArrayBuffer(1024);
+    var view = new Uint8Array(buffer);
+    view[0] = 0x41; view[1023] = 0x5A;
+    var moved = structuredClone(buffer, { transfer: [buffer] });
+    if (buffer.byteLength !== 0) throw Error("Source not detached");
+    if (moved.byteLength !== 1024) throw Error("Destination size mismatch");
+    var result = new Uint8Array(moved);
+    if (result[0] !== 0x41 || result[1023] !== 0x5A) throw Error("Transferred data mismatch");
+    return true;
+  });
+
+  // Test 5: Repeated object graph cloning
+  test("Object graph stress", function () {
+    var checksum = 0;
+    for (var i = 0; i < 3000; i++) {
+      var shared = { id: i };
+      var source = { a: shared, b: shared, data: new Uint32Array(32) };
+      source.data[0] = i;
+      var copy = structuredClone(source);
+      if (copy.a !== copy.b) throw Error("Pool identity mismatch at " + i);
+      if (copy.data[0] !== i) throw Error("TypedArray mismatch at " + i);
+      checksum += copy.data[0];
+    }
+    bks('T5-CHECKSUM', String(checksum));
+    return true;
+  });
+
+  // Test 6: Independent clone isolation
+  test("Clone isolation", function () {
+    var source = { data: new Uint32Array([1, 2, 3, 4]) };
+    var a = structuredClone(source);
+    var b = structuredClone(source);
+    a.data[0] = 999;
+    if (b.data[0] !== 1) throw Error("Clone contamination");
+    if (source.data[0] !== 1) throw Error("Source contamination");
+    return true;
+  });
+
+  var keys = Object.keys(results);
+  var passed = 0;
+  for (var k = 0; k < keys.length; k++) if (results[keys[k]]) passed++;
+  var total = keys.length;
+  bks('SUMMARY', 'passed=' + passed + '/' + total);
+  status.textContent = (passed === total) ? "ALL TESTS PASSED" : "CHECK FAILURES";
+  setTimeout(function () { try { if (log.textContent.indexOf('DONE:') < 0) done('complete ' + passed + '/' + total); } catch (e) { done('complete ' + passed + '/' + total); } }, 50);
+})();
+</script>
+</body>
+</html>

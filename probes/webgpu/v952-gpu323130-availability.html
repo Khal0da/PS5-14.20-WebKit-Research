@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<title>V952 WebGPU/323130 availability gate (PS5 14.20)</title></head>
+<body><pre id="out">V952 - WebGPU availability gate for bug 323130 / CVE-2026-112699 (drawIndexedIndirect stale clamp). Detection only; no OOB trigger.</pre>
+<script>
+'use strict';
+var O = document.getElementById('out');
+function say(s) { O.textContent += '\n' + s; }
+function bks(tag, body) {
+  var u = '/beacon/V952-' + tag + '?d=' +
+          encodeURIComponent(String(body == null ? '' : body).slice(0, 1200)) +
+          '&t=' + Date.now() + '&s=1';
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); } catch (e) {}
+}
+function safe(v) { try { return String(v); } catch (e) { return '?'; } }
+
+(function run() {
+  bks('BOOT', 'ua=' + (navigator.userAgent || '').slice(0, 120));
+  var hasGPU = !!(navigator && navigator.gpu);
+  var hasReq = hasGPU && typeof navigator.gpu.requestAdapter === 'function';
+  var enc = (typeof GPURenderPassEncoder !== 'undefined') ? GPURenderPassEncoder : null;
+  var hasDII = !!(enc && enc.prototype && typeof enc.prototype.drawIndexedIndirect === 'function');
+  var hasDII2 = !!(enc && enc.prototype && typeof enc.prototype.drawIndirect === 'function');
+  say('navigator.gpu=' + hasGPU);
+  say('requestAdapter=' + hasReq);
+  say('GPURenderPassEncoder.drawIndexedIndirect=' + hasDII);
+  say('GPURenderPassEncoder.drawIndirect=' + hasDII2);
+  bks('CAP', 'gpu=' + hasGPU + ',req=' + hasReq + ',dii=' + hasDII + ',di=' + hasDII2);
+
+  if (!hasReq) {
+    bks('DONE', 'no-webgpu');
+    say('CLOSED: no WebGPU adapter API');
+    return;
+  }
+  var p = navigator.gpu.requestAdapter();
+  if (!p || typeof p.then !== 'function') {
+    bks('DONE', 'req-no-promise');
+    say('requestAdapter returned non-promise');
+    return;
+  }
+  p.then(function (adapter) {
+    if (!adapter) { bks('ADAPTER', 'null'); bks('DONE', 'no-adapter'); say('adapter=null'); return; }
+    var info = {};
+    try { info.name = adapter.name; } catch (e) {}
+    try { info.features = Array.from(adapter.features || []).slice(0, 12).join(','); } catch (e) {}
+    try {
+      var lim = adapter.limits || {};
+      info.maxBuf = lim.maxBufferSize;
+      info.maxStor = lim.maxStorageBufferBindingSize;
+    } catch (e) {}
+    bks('ADAPTER', JSON.stringify(info));
+    say('adapter: ' + JSON.stringify(info));
+    /* Do NOT requestDevice / trigger 323130 here. First confirm backend/feasibility on device. */
+    bks('DONE', 'adapter-ok,dii=' + hasDII);
+    say('NOTE: 323130 needs drawIndexedIndirect + writeBuffer invalidation path. No OOB triggered.');
+  }, function (e) {
+    bks('ADAPTER_ERR', safe(e && (e.name || e.message || e)));
+    bks('DONE', 'adapter-err');
+    say('adapter error: ' + safe(e));
+  });
+  setTimeout(function () { bks('TIMEOUT', 'soft'); }, 4000);
+})();
+</script>
+</body></html>

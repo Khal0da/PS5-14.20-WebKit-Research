@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<title>V703 streams tee - discriminator for the under-yield crash</title></head>
+<body><pre id="out">V703 - why does under-yield crash? ASSERT(results.size()==2) active, or a real OOB read?</pre>
+<script>
+/* V703  (after V702: seed/dead/repeat all died inside tee(), seedctl survived)
+ *
+ * V702 result:  ctl OK, seedctl OK, but seed / dead / repeat crashed the
+ * WebProcess inside the under-yield tee. Two explanations:
+ *   (A) release build: results[1] reads an unconstructed slot of the 128-byte
+ *       Vector -> invalid Strong -> crash. Real memory unsafety.
+ *   (B) this build has ASSERT_ENABLED: ASSERT(results.size() == 2) at
+ *       InternalReadableStream.cpp:192 aborts. No memory unsafety involved.
+ *
+ * DISCRIMINATOR: yield THREE objects. results.size() becomes 3, so the ASSERT
+ * fails too, but results[0] and results[1] are both constructed and valid.
+ *   - over crashes  -> (B) assertions are active; the whole under-yield line
+ *                      is a debug abort, not a primitive.
+ *   - over survives -> (A) the 2-element ASSERT is compiled out; the V702
+ *                      crash is genuine and the stale-slot read is real.
+ *   over also validates the iterator path: z[0] must cancel rA and z[1] must
+ *   cancel rB, otherwise Array.prototype[Symbol.iterator] is not being used.
+ *
+ * ops:
+ *  ctl     - plain tee(), sanity
+ *  pois    - tee with poison(2,[rA,rB]); cancel z[0] then z[1].
+ *            Expect dA=1 AND dB=1. If not, the engine ignores our iterator.
+ *  over    - poison(3,[rA,rB,rC]); cancel z[0] and z[1]; expect dA=1,dB=1.
+ *            Crash here => ASSERT is enabled.
+ *  seed    - seed with rA/rB, then under-yield by one, with step beacons
+ *  noseed  - under-yield by one with NO seeding (memory test, may crash)
+ *  reset   - clear v694..v703 guards
+ *
+ * Step beacons on seed/noseed localise the crash: BOOT -> B1 -> B2 -> ...
+ * One shot per WebProcess per op.
+ */
+'use strict';
+var BOOTID = 'b' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+var PARAM = {};
+try {
+  var parts = location.search.replace(/^\?/, '').split('&');
+  for (var qi = 0; qi < parts.length; qi++) {
+    if (!parts[qi]) continue;
+    var kv = parts[qi].split('=');
+    PARAM[kv[0]] = decodeURIComponent(kv[1] || '');
+  }
+} catch (e) {}
+
+var MODE = PARAM.op || 'ctl';
+var O = document.getElementById('out');
+function say(s) { O.textContent += '\n' + s; }
+
+function st() {
+  try { if (window.localStorage) return window.localStorage; } catch (e) {}
+  try { if (window.sessionStorage) return window.sessionStorage; } catch (e) {}
+  return null;
+}
+var ST = st();
+function stGet(k) { try { return ST ? ST.getItem(k) : null; } catch (e) { return null; } }
+function stSet(k, v) { try { if (ST) ST.setItem(k, v); } catch (e) {} }
+
+function bks(tag, body) {
+  var u = '/beacon/V703-' + tag + '?d=' + encodeURIComponent(String(body == null ? '' : body).slice(0, 900)) + '&t=' + Date.now() + '&s=1&id=' + BOOTID;
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); } catch (e) {}
+}
+function clearOnce() {
+  var n = 0, pref = ['v694c_', 'v695c_', 'v696c_', 'v697c_', 'v698c_', 'v699c_', 'v700c_', 'v701c_', 'v702c_', 'v703c_'];
+  try {
+    var keys = [];
+    for (var k = 0; k < ST.length; k++) keys.push(ST.key(k));
+    for (var j = 0; j < keys.length; j++) {
+      for (var p = 0; p < pref.length; p++) {
+        if (keys[j] && keys[j].indexOf(pref[p]) === 0) { ST.removeItem(keys[j]); n++; break; }
+      }
+    }
+  } catch (e) {}
+  return n;
+}
+
+if (MODE === 'reset' || PARAM.reset === '1') {
+  bks('BOOT', 'op=reset');
+  bks('ORESET', 'cleared=' + clearOnce());
+  say('all guards cleared. Reload the index.');
+  bks('OSTEP', 'op=reset,done=1');
+} else {
+  var onceKey = 'v703c_' + MODE;
+  var once = PARAM.once === '1';
+  var blocked = false;
+  if (once) {
+    if (stGet(onceKey) === '1') blocked = true;
+    else stSet(onceKey, '1');
+  }
+
+  if (blocked) {
+    bks('OBLOCK', 'op=' + MODE);
+    say('BLOCKED (tap RESET)');
+  } else {
+    bks('BOOT', 'op=' + MODE + ',once=' + (once ? 1 : 0));
+
+    var savedIter = Array.prototype[Symbol.iterator];
+    function restore() { try { Array.prototype[Symbol.iterator] = savedIter; } catch (e) {} }
+
+    function mkStream(tag) {
+      var state = { tag: tag, cancels: 0, pulls: 0 };
+      var rs = new ReadableStream({
+        start: function () {},
+        pull: function () { state.pulls++; },
+        cancel: function () { state.cancels++; }
+      }, { highWaterMark: 0 });
+      return { rs: rs, st: state };
+    }
+
+    function poison(k, objs) {
+      return function () {
+        var i = 0;
+        var it = { next: function () { if (i >= k) return { done: true }; var v = objs[i % objs.length]; i++; return { value: v, done: false }; } };
+        it[Symbol.iterator] = function () { return this; };
+        return it;
+      };
+    }
+
+    function churn() {
+      for (var r = 0; r < 10; r++) {
+        var junk = new Uint8Array(2 * 1024 * 1024);
+        junk[0] = r & 255; junk[junk.length - 1] = 1;
+        var arr = new Array(20000);
+        for (var a = 0; a < arr.length; a += 997) arr[a] = { x: a };
+        junk = null; arr = null;
+      }
+    }
+
+    function freshStream() { return new ReadableStream({ start: function (c) { c.close(); } }); }
+    function safeTee() { return freshStream().tee(); }
+
+    function lockedOf(x) { try { return String(x.locked); } catch (e) { return 'throw:' + (e && e.name); } }
+    function cancelOf(x) { try { x.cancel('MARK'); return 'ok'; } catch (e) { return 'throw:' + (e && e.name); } }
+
+    function runCtl() {
+      var pair = null, err = 'none';
+      try { pair = safeTee(); } catch (e) { err = String(e && e.name) + ':' + String(e && e.message).slice(0, 60); }
+      if (!pair) { bks('CTL-ERR', err); bks('OSTEP', 'op=' + MODE + ',done=1'); return; }
+      bks('CTL', 'len=' + pair.length + ',st0=' + (pair[0] instanceof ReadableStream) + ',st1=' + (pair[1] instanceof ReadableStream) + ',same=' + (pair[0] === pair[1]));
+      say('ctl len=' + pair.length);
+      bks('OSTEP', 'op=' + MODE + ',done=1');
+    }
+
+    function runPois() {
+      var A = mkStream('rA'), B = mkStream('rB');
+      bks('B1', 'pre cA=' + A.st.cancels + ',cB=' + B.st.cancels);
+      var z = null, err = 'none';
+      try {
+        Array.prototype[Symbol.iterator] = poison(2, [A.rs, B.rs]);
+        z = safeTee();
+      } catch (e) { err = String(e && e.name) + ':' + String(e && e.message).slice(0, 70); }
+      restore();
+      if (!z) { bks('TEE-ERR', 'err=' + err); bks('OSTEP', 'op=' + MODE + ',done=1'); return; }
+      bks('TEE', 'len=' + z.length + ',inst0=' + (z[0] instanceof ReadableStream) + ',inst1=' + (z[1] instanceof ReadableStream));
+      var c0 = cancelOf(z[0]);
+      var dA1 = A.st.cancels, dB1 = B.st.cancels;
+      var c1 = cancelOf(z[1]);
+      var dA2 = A.st.cancels, dB2 = B.st.cancels;
+      bks('POIS', 'c0=' + c0 + ',afterZ0=cA' + dA1 + '/cB' + dB1 + ',c1=' + c1 + ',afterZ1=cA' + dA2 + '/cB' + dB2 + ',lA=' + A.rs.locked + ',lB=' + B.rs.locked);
+      say('pois afterZ0 dA=' + dA1 + ' dB=' + dB1 + '  afterZ1 dA=' + dA2 + ' dB=' + dB2);
+      bks('OSTEP', 'op=' + MODE + ',done=1');
+    }
+
+    function runOver() {
+      var A = mkStream('rA'), B = mkStream('rB'), C = mkStream('rC');
+      bks('B1', 'pre cA=' + A.st.cancels + ',cB=' + B.st.cancels + ',cC=' + C.st.cancels);
+      var z = null, err = 'none';
+      try {
+        Array.prototype[Symbol.iterator] = poison(3, [A.rs, B.rs, C.rs]);
+        z = safeTee();
+      } catch (e) { err = String(e && e.name) + ':' + String(e && e.message).slice(0, 70); }
+      restore();
+      if (!z) { bks('TEE-ERR', 'err=' + err); bks('OSTEP', 'op=' + MODE + ',done=1'); return; }
+      bks('TEE', 'len=' + z.length + ',inst0=' + (z[0] instanceof ReadableStream) + ',inst1=' + (z[1] instanceof ReadableStream));
+      var c0 = cancelOf(z[0]);
+      var dA1 = A.st.cancels, dB1 = B.st.cancels, dC1 = C.st.cancels;
+      var c1 = cancelOf(z[1]);
+      var dA2 = A.st.cancels, dB2 = B.st.cancels, dC2 = C.st.cancels;
+      bks('OVER', 'c0=' + c0 + ',afterZ0=cA' + dA1 + '/cB' + dB1 + '/cC' + dC1 + ',c1=' + c1 + ',afterZ1=cA' + dA2 + '/cB' + dB2 + '/cC' + dC2);
+      say('over afterZ1 dA=' + dA2 + ' dB=' + dB2 + ' dC=' + dC2);
+      bks('OSTEP', 'op=' + MODE + ',done=1');
+    }
+
+    function runUnder(kind) {
+      var A = null, B = null;
+      if (kind === 'seed') {
+        A = mkStream('rA'); B = mkStream('rB');
+        bks('B1', 'seeding');
+        try {
+          Array.prototype[Symbol.iterator] = poison(2, [A.rs, B.rs]);
+          bks('B2', 'before seed tee');
+          safeTee();
+          bks('B3', 'after seed tee');
+        } catch (e) {
+          restore();
+          bks('SEED-ERR', String(e && e.name) + ':' + String(e && e.message).slice(0, 60));
+          bks('OSTEP', 'op=' + MODE + ',done=1');
+          return;
+        }
+        restore();
+        if (kind === 'dead') { /* not used */ }
+      } else {
+        bks('B1', 'no seed');
+      }
+      var z = null, err = 'none';
+      try {
+        Array.prototype[Symbol.iterator] = poison(1, [{ fake: 1 }]);
+        bks('B4', 'before under-yield tee');
+        z = safeTee();
+        bks('B5', 'after under-yield tee');
+      } catch (e) { err = String(e && e.name) + ':' + String(e && e.message).slice(0, 70); }
+      restore();
+      if (!z) { bks('TEE-ERR', 'err=' + err); bks('OSTEP', 'op=' + MODE + ',done=1'); return; }
+      bks('TEE', 'kind=' + kind + ',len=' + z.length + ',inst1=' + (z[1] instanceof ReadableStream));
+      var l1 = 'n/a', c1 = 'n/a', dA = -1, dB = -1;
+      try { l1 = String(z[1].locked); } catch (e) { l1 = 'throw:' + (e && e.name); }
+      c1 = cancelOf(z[1]);
+      if (A) { dA = A.st.cancels; dB = B.st.cancels; }
+      bks('UNDER', 'kind=' + kind + ',l1=' + l1 + ',c1=' + c1 + ',dA=' + dA + ',dB=' + dB);
+      say('under kind=' + kind + ' l1=' + l1 + ' dA=' + dA + ' dB=' + dB);
+      bks('OSTEP', 'op=' + MODE + ',done=1');
+    }
+
+    function run() {
+      try {
+        say('ua=' + navigator.userAgent);
+        say('mode=' + MODE + ' id=' + BOOTID);
+        if (MODE === 'ctl') runCtl();
+        else if (MODE === 'pois') runPois();
+        else if (MODE === 'over') runOver();
+        else if (MODE === 'seed') runUnder('seed');
+        else if (MODE === 'noseed') runUnder('noseed');
+        else { bks('BADMODE', MODE); bks('OSTEP', 'op=' + MODE + ',done=1'); }
+      } catch (e) { restore(); bks('FATAL', String(e && e.name) + ':' + String(e && e.message).slice(0, 80)); bks('OSTEP', 'op=' + MODE + ',done=1'); }
+    }
+    if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(run, 0);
+    else document.addEventListener('DOMContentLoaded', run);
+  }
+}
+</script>
+</body></html>

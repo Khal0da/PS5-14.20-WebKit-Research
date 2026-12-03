@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V818B - BYOB diagnostic (error-reporting + input-vs-output check)</title>
+<style>
+  body { background:#0b0e14; color:#d7e0ea; font-family:ui-monospace,Menlo,monospace; padding:14px; }
+  h1 { color:#58a6ff; font-size:15px; margin:0 0 6px; }
+  p  { color:#8b949e; font-size:12px; margin:4px 0 10px; }
+  pre { font-size:12px; white-space:pre-wrap; }
+  .k { color:#7ee787; }
+  .b { color:#ff7b72; }
+</style>
+</head>
+<body>
+<h1>V818B - BYOB diagnostic</h1>
+<p>
+Diagnostic only. No grooming, no stale-slot reads, no pointers.
+This page answers three questions:
+<span class="k">(1)</span> does getReader({mode:'byob'}) work on a branch of a DEFAULT stream? (expected: TypeError)
+<span class="k">(2)</span> does it work on a branch of a BYTE stream? (expected: yes)
+<span class="k">(3)</span> when it works, are the bytes returned different from the bytes we enqueued? (expected: identical -> not a leak)
+</p>
+<pre id="out">starting...</pre>
+<script>
+'use strict';
+/* V818B - diagnostic rewrite of V818.
+ *
+ * Ops (?op=...):
+ *   default - default stream + tee + byob getReader. Expects TypeError, and
+ *             beacons the exact error so we stop guessing why the page stalls.
+ *   bytes   - BYTE stream ({type:'bytes'}) + tee + byob read into a caller
+ *             buffer. Reports whether output == input and whether the returned
+ *             view aliases the caller buffer.
+ *   both    - runs 'default' then 'bytes' and reports a summary (default).
+ *
+ * Every read uses a FRESH RANDOM input pattern per load (crypto.getRandomValues),
+ * so "same as input" is a meaningful answer and cannot be an artifact of a
+ * hardcoded pattern.
+ *
+ * Beacons: /beacon/V818B-<TAG>?d=...&t=...&s=1
+ */
+
+var PARAM = {};
+try {
+  var parts = location.search.replace(/^\?/, '').split('&');
+  for (var qi = 0; qi < parts.length; qi++) {
+    if (!parts[qi]) continue;
+    var kv = parts[qi].split('=');
+    PARAM[kv[0]] = decodeURIComponent(kv[1] || '');
+  }
+} catch (e) {}
+
+var MODE = PARAM.op || 'both';
+var O = document.getElementById('out');
+function say(s) { O.textContent += '\n' + s; }
+
+function bks(tag, body) {
+  var u = '/beacon/V818B-' + tag + '?d=' +
+          encodeURIComponent(String(body == null ? '' : body).slice(0, 500)) +
+          '&t=' + Date.now() + '&s=1';
+  try { var x = new XMLHttpRequest(); x.open('GET', u, false); x.send(null); } catch (e) {}
+}
+
+/* Never let a rejection disappear silently: every failure becomes a beacon. */
+window.onunhandledrejection = function (ev) {
+  var r = ev && ev.reason;
+  var msg = (r && (r.name + ': ' + r.message)) || String(r);
+  bks('UNHANDLED', 'op=' + MODE + ',reason=' + msg.slice(0, 160));
+  say('UNHANDLED: ' + msg);
+};
+window.onerror = function (m, s, l, c, err) {
+  bks('ONERROR', 'op=' + MODE + ',msg=' + String(m).slice(0, 140) + ',line=' + l);
+  say('ONERROR: ' + m + ' @' + l);
+};
+
+function toHex(u8) {
+  if (!u8) return 'null';
+  var s = '', n = Math.min(u8.length, 96);
+  for (var i = 0; i < n; i++) s += ('0' + u8[i].toString(16)).slice(-2);
+  return s + (u8.length > n ? '...' : '');
+}
+
+function randBytes(n) {
+  var u = new Uint8Array(n);
+  try { crypto.getRandomValues(u); }
+  catch (e) { for (var i = 0; i < n; i++) u[i] = (Math.random() * 256) | 0; }
+  return u;
+}
+
+function sameBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function errName(e) {
+  if (!e) return 'none';
+  return String(e.name || 'Error') + ':' + String(e.message || '').slice(0, 90);
+}
+
+/* ---- op 1: default stream, BYOB getReader (expected to throw) ---- */
+function runDefault() {
+  var tag = 'DEFAULT';
+  var data = randBytes(64);
+  bks(tag + '-T0', 'phase=tee-create,expect=default-stream');
+  var src, branch, res;
+  try {
+    src = new ReadableStream({
+      start: function (c) { c.enqueue(data); c.close(); },
+      pull: function () { return Promise.resolve(); }
+    });
+    branch = src.tee()[0];
+    bks(tag + '-T1', 'phase=enqueued,size=64');
+  } catch (e) {
+    bks(tag + '-TEE-ERR', 'err=' + errName(e));
+    return { ok: false, stage: 'tee', err: errName(e) };
+  }
+
+  var reader = null;
+  try {
+    reader = branch.getReader({ mode: 'byob' });
+    bks(tag + '-GETREADER', 'ok=1,locked=' + String(branch.locked));
+  } catch (e) {
+    bks(tag + '-GETREADER-ERR', 'err=' + errName(e));
+    say('default: getReader(byob) -> ' + errName(e));
+    return { ok: false, stage: 'getReader', err: errName(e) };
+  }
+
+  return { ok: true, stage: 'reader-created', reader: reader, data: data };
+}
+
+/* ---- op 2: BYTE stream, BYOB read into caller buffer (expected to work) ---- */
+function runBytes(cb) {
+  var tag = 'BYTES';
+  var data = randBytes(64);
+  var callerBuf = new ArrayBuffer(64);
+  var callerView = new Uint8Array(callerBuf);
+
+  bks(tag + '-T0', 'phase=bytes-tee-create,size=64,pattern=' + toHex(data));
+
+  var src;
+  try {
+    src = new ReadableStream({
+      type: 'bytes',
+      start: function (c) { c.enqueue(data); c.close(); },
+      pull: function () { return Promise.resolve(); }
+    });
+  } catch (e) {
+    bks(tag + '-TEE-ERR', 'err=' + errName(e));
+    cb({ ok: false, stage: 'construct', err: errName(e) });
+    return;
+  }
+
+  var branch;
+  try {
+    branch = src.tee()[0];
+    bks(tag + '-T1', 'phase=teed,locked=' + String(branch.locked));
+  } catch (e) {
+    bks(tag + '-TEE-ERR', 'err=' + errName(e));
+    cb({ ok: false, stage: 'tee', err: errName(e) });
+    return;
+  }
+
+  var reader;
+  try {
+    reader = branch.getReader({ mode: 'byob' });
+    bks(tag + '-GETREADER', 'ok=1');
+  } catch (e) {
+    bks(tag + '-GETREADER-ERR', 'err=' + errName(e));
+    cb({ ok: false, stage: 'getReader', err: errName(e) });
+    return;
+  }
+
+  var p;
+  try {
+    p = reader.read(callerView);
+  } catch (e) {
+    bks(tag + '-READ-THROW', 'err=' + errName(e));
+    cb({ ok: false, stage: 'read-throw', err: errName(e) });
+    return;
+  }
+
+  p.then(function (r) {
+    var v = r && r.value ? r.value : null;
+    var view = null;
+    try {
+      if (v instanceof Uint8Array) view = v;
+      else if (v instanceof ArrayBuffer) view = new Uint8Array(v);
+      else if (v && v.buffer) view = new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength);
+    } catch (e) {}
+
+    var alias = false;
+    try { alias = !!(view && view.buffer === callerBuf); } catch (e) {}
+    var same = sameBytes(view, data);
+
+    bks(tag + '-READ', 'done=' + !!(r && r.done) +
+        ',len=' + (view ? view.length : 'null') +
+        ',offset=' + (view ? view.byteOffset : 'n/a') +
+        ',aliasesCallerBuffer=' + alias +
+        ',sameAsInput=' + same +
+        ',in=' + toHex(data) +
+        ',out=' + toHex(view));
+    say('bytes: read=' + (view ? view.length : 'null') + ' alias=' + alias + ' sameAsInput=' + same);
+    cb({ ok: true, stage: 'read', same: same, alias: alias });
+  }).catch(function (e) {
+    bks(tag + '-READ-ERR', 'err=' + errName(e));
+    say('bytes: read rejected -> ' + errName(e));
+    cb({ ok: false, stage: 'read-reject', err: errName(e) });
+  });
+}
+
+function summarize(dres, bres) {
+  bks('SUMMARY',
+      'defaultStage=' + (dres ? dres.stage : 'skipped') +
+      ',defaultErr=' + (dres ? (dres.err || 'none') : 'n/a') +
+      ',bytesStage=' + (bres ? bres.stage : 'skipped') +
+      ',bytesErr=' + (bres ? (bres.err || 'none') : 'n/a') +
+      ',sameAsInput=' + (bres ? String(bres.same) : 'n/a') +
+      ',alias=' + (bres ? String(bres.alias) : 'n/a'));
+}
+
+function runBoth() {
+  var d = runDefault();
+  runBytes(function (b) {
+    summarize(d, b);
+    bks('DONE', 'op=both');
+  });
+}
+
+function run() {
+  bks('BOOT', 'op=' + MODE);
+  say('ua=' + navigator.userAgent);
+  say('op=' + MODE);
+
+  if (typeof ReadableStream === 'undefined') { bks('ABORT', 'noRS'); return; }
+
+  if (MODE === 'default') {
+    var d = runDefault();
+    summarize(d, null);
+    bks('DONE', 'op=default');
+  } else if (MODE === 'bytes') {
+    runBytes(function (b) { summarize(null, b); bks('DONE', 'op=bytes'); });
+  } else {
+    runBoth();
+  }
+}
+
+try {
+  if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(run, 0);
+  else document.addEventListener('DOMContentLoaded', run);
+} catch (e) { bks('FATAL', String(e && e.name)); }
+</script>
+</body>
+</html>

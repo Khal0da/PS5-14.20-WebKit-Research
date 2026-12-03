@@ -1,0 +1,63 @@
+# P1A device run 1 — 2026-11-10 22:32:09 UTC (PS5 14.20)
+
+Source: research server 192.168.1.54 `host-beacons.log` seq 4946-4950 (read via SSH),
+cross-checked against `https://ps5.mutaqan.com/api/status` before the window rotated.
+UA on all five beacons: `Mozilla/5.0 (PlayStation; PlayStation 5/14.20) AppleWebKit/605.1.15 …`
+Origin: 192.168.1.176 (tunnel). Single load; no reload loop.
+
+## Raw beacons (d= URL-decoded)
+
+```
+22:32:09.188  P1A-BOOT      p1a1|read-only|assets=2|in-bounds-by-construction|no-oob|no-scan
+22:32:09.450  P1A-CASE-ERR  p1a1|crafted32|load-fail
+22:32:09.643  P1A-CASE      p1a1|control64|nw=64|nh=124|in=3969/3969/3969|over=0/0/0|frame 63x63 fits canvas width 64
+22:32:09.660  P1A-VERDICT   p1a1|INVALID|missing-case|errs=1
+22:32:09.706  P1A-DONE      p1a1|complete
+```
+
+## Reading
+
+- `crafted32` (canvas 32x124, frames 63x63 — frames exceed canvas width):
+  `Image.onerror` fired 262 ms after BOOT. The asset never decoded.
+- `control64` (canvas 64x124, frames 63x63 — frames fit):
+  decoded exactly as predicted, three draws identical:
+  natural 64x124, 3969 opaque pixels in rows 0-62 (63x63 frame), 0 beyond row 62.
+  This validates end-to-end: asset bytes, serving path, decode, draw, and the
+  pixel-count harness on the device.
+- `P1A-VERDICT INVALID|missing-case` is the designed verdict when one case fails to
+  load. It is NOT a decoder observation about the crafted file; the observation is
+  the CASE-ERR itself.
+
+## Verdict: P1 (WebP OOB write, upstream 3f8ee96594 / bug 321749) is NOT REACHABLE on 14.20
+
+The misindexed copy in the pre-fix `WEBPImageDecoder::applyPostProcessing()` requires
+`decodedWidth > frameRect.width()`, which requires an ANMF frame whose rect is clipped
+against the canvas, i.e. a frame extending beyond the canvas. Device evidence + source:
+
+1. libwebp demux (`src/demux/demux.c`) has rejected any frame with
+   `frame->width + frame->x_offset > canvas_width` (or the height equivalent) since
+   2013-07-02, commit `f5fbdee0ba` ("demux: stricter image bounds check", introduces
+   `CheckFrameBounds`), enforced through `IsValidExtendedFormat` on every
+   `WebPDemuxPartial` call. `WEBPImageDecoder::parseHeader()` treats a NULL demuxer as
+   `setFailed()` -> the image fails to load (onerror). That is exactly the device signal.
+2. The only structural difference between the rejected crafted asset and the accepted
+   control asset is the 3-byte VP8X canvas width field (31 vs 63). Everything else —
+   ANMF geometry, frame payloads, chunk layout — is byte-identical, so the rejection is
+   semantic (frame-vs-canvas bounds), not corruption.
+3. Local cross-check (Edge, current Blink = post-fix, current bundled libwebp):
+   crafted32 LOAD-FAIL, upstream's own awebp-frame-exceeds-canvas.webp LOAD-FAIL,
+   control64 LOADED 64x124 in=3969 over=0 — mirroring the PS5 exactly.
+
+Corollary (upstream): the regression test added with 3f8ee96594
+(`LayoutTests/fast/images/webp-frame-exceeds-canvas.html`) passes vacuously — its own
+asset is rejected by libwebp's demux on any stock libwebp >= 2013-07, `naturalWidth`
+is 0, the guarded `drawImage` never runs, and the test only asserts the process
+survives. Worth flagging upstream at some point; it does not affect 14.20.
+
+## Consequences
+
+- Stage 3 (the 32x32/63x63 OOB asset) is cancelled: its precondition (a frame that
+  survives demux while being clipped) does not hold on 14.20. Do not deploy.
+- P1 moves to CLOSED (unreachable) in docs/P1_WEBP_OOB_WRITE_14.20.md,
+  docs/DEAD_ENDS.md and docs/PATCH_MAP_1400.md (omission catalog entry P1).
+- The one-load-per-gate policy was respected: one BOOT, no reloads.

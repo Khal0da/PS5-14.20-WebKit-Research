@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V970A WeakRef/FinalizationRegistry/FormData/URL/Geometry/Caches canary (A)</title>
+</head><body>
+<pre id="out">V970A - blind exploratory: WeakRef/FinalizationRegistry stress; FormData/URLSearchParams/Headers/Blob/Request/Response construct+iterate; BroadcastChannel/caches gates; DOMMatrix/DOMPoint; queueMicrotask/structuredClone(Map/Set/RegExp/Date/Error). 2.42-era. Step-beaconed.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V970A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; WeakRef='+('WeakRef' in self)+' FR='+('FinalizationRegistry' in self)+' FD='+('FormData' in self)+' Req='+('Request' in self)+' BC='+('BroadcastChannel' in self)+' caches='+('caches' in self)+' DOMMatrix='+('DOMMatrix' in self));
+
+  /* S1: WeakRef/FinalizationRegistry stress */
+  bks('S1-PRE','WeakRef/FinalizationRegistry');
+  try{
+    if(!('WeakRef' in self) || !('FinalizationRegistry' in self)){ bks('S1-SKIP','no WeakRef/FR'); }
+    else {
+      var held=0;
+      var fr=new FinalizationRegistry(function(tok){ held++; });
+      var refs=[];
+      for(var i=0;i<200;i++){ var o={i:i, s:'x'+i}; refs.push(new WeakRef(o)); fr.register(o, 't'+i); }
+      var alive=0; for(var j=0;j<refs.length;j++) if(refs[j].deref()) alive++;
+      // churn
+      for(var k=0;k<200;k++){ (function(){ var t={k:k}; var r=new WeakRef(t); fr.register(t,k); r.deref(); })(); }
+      bks('S1-OK','alive='+alive+' churned');
+    }
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: FormData/URLSearchParams/Headers/Blob */
+  bks('S2-PRE','FormData/URLSearchParams/Headers/Blob');
+  try{
+    var info=[];
+    if('FormData' in self){ var fd=new FormData(); fd.append('a','1'); fd.append('a','2'); var n=0; fd.forEach(function(){n++;}); info.push('fd='+n); }
+    if('URLSearchParams' in self){ var usp=new URLSearchParams('x=1&y=2&x=3'); info.push('usp='+Array.from(usp.keys()).length); usp.sort(); }
+    if('Headers' in self){ var h=new Headers({'A':'1'}); h.append('A','2'); info.push('hdr='+ (h.get('a')||'?')); }
+    if('Blob' in self){ var b=new Blob(['hello', new Uint8Array([1,2,3])], {type:'text/plain'}); info.push('blob='+b.size); }
+    bks('S2-OK',info.join(' ')||'none');
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: Request/Response construction (no fetch) */
+  bks('S3-PRE','Request/Response construct');
+  try{
+    var info=[];
+    if('Request' in self){
+      var rq=new Request('https://example.invalid/x?a=1', {method:'POST', headers:{'X-T':'1'}});
+      info.push('req='+rq.method);
+    }
+    if('Response' in self){
+      var rs=new Response('body', {status:201, headers:{'X-R':'2'}});
+      info.push('res='+rs.status);
+      if(rs.clone){ var c=rs.clone(); info.push('clone='+c.status); }
+    }
+    bks('S3-OK',info.join(' ')||'none');
+    s4();
+  }catch(e){ bks('S3-THROW',err(e)); s4(); }
+
+  function s4(){
+    /* S4: structuredClone exotic + queueMicrotask/reportError */
+    bks('S4-PRE','structuredClone exotic + microtask');
+    try{
+      if('structuredClone' in self){
+        var m=new Map([['k',[1,2]]]); var s=new Set([1,2,3]); var r=/ab/gi; var d=new Date(1234567890);
+        var cm=structuredClone(m), cs=structuredClone(s), cr=structuredClone(r), cd=structuredClone(d);
+        var ok=(cm.get('k')[0]===1 && cs.has(2) && cr.source==='ab' && cd.getTime()===1234567890);
+        if('queueMicrotask' in self){ queueMicrotask(function(){ bks('S4-MT','ok'); }); }
+        bks('S4-OK','exotic='+ok);
+      } else bks('S4-SKIP','no structuredClone');
+    }catch(e){ bks('S4-THROW',err(e)); }
+    s5();
+  }
+
+  function s5(){
+    /* S5: DOMMatrix/DOMPoint */
+    bks('S5-PRE','DOMMatrix/DOMPoint');
+    try{
+      var info=[];
+      if('DOMMatrix' in self){ var dm=new DOMMatrix([2,0,0,2,10,20]); var dm2=dm.multiply(new DOMMatrix()); info.push('m='+dm.a+','+dm.e+' inv='+ (dm.inverse()? 'ok':'no')); }
+      else if('WebKitCSSMatrix' in self){ info.push('webkit'); }
+      if('DOMPoint' in self){ var p=new DOMPoint(1,2,3,1).matrixTransform(new DOMMatrix()); info.push('p='+p.x); }
+      bks('S5-OK',info.join(' ')||'none');
+    }catch(e){ bks('S5-THROW',err(e)); }
+    s6();
+  }
+
+  function s6(){
+    /* S6: BroadcastChannel/caches gates */
+    bks('S6-PRE','BroadcastChannel/caches gates');
+    try{
+      var info=[];
+      info.push('BC='+('BroadcastChannel' in self));
+      if('BroadcastChannel' in self){ try{ var bc=new BroadcastChannel('v970a'); bc.onmessage=function(){}; bc.postMessage('x'); bc.close(); info.push('bc=ok'); }catch(e){ info.push('bc='+err(e)); } }
+      info.push('caches='+('caches' in self));
+      if('caches' in self && caches.keys){ caches.keys().then(function(k){ bks('S6-OK',info.join(' ')+' keys='+k.length); bks('DONE','complete'); }, function(e){ bks('S6-OK',info.join(' ')+' keys-err='+err(e)); bks('DONE','complete'); }); return; }
+      bks('S6-OK',info.join(' '));
+    }catch(e){ bks('S6-THROW',err(e)); }
+    bks('DONE','complete');
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V970A-DONE')<0) bks('DONE','timeout-safety'); }catch(e){} }, 5000);
+})();
+</script></body></html>

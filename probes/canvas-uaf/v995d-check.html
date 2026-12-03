@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>v995d-check</title></head>
+<body>
+<pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script>
+function qs(name, def){ var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : def; }
+var RUN = qs('cb', '995d');
+var LOG = [];
+function bk(tag, msg){
+  var line = tag + "|" + msg;
+  LOG.push(line);
+  try {
+    var im = new Image();
+    im.src = '/beacon/' + encodeURIComponent(tag) + '?d=' + encodeURIComponent(String(msg)) + '&t=' + Date.now() + '&s=1&run=' + encodeURIComponent(RUN);
+  } catch(e) {}
+}
+function flush(){
+  var pre = document.getElementById('out');
+  if (pre) pre.textContent = LOG.join("\n");
+  document.title = "done:" + LOG.length;
+  bk("DONE", "lines=" + LOG.length);
+}
+
+// Worker script: يفحص ما هو متاح داخل worker
+var workerSrc = [
+  "var r = {",
+  "  scope: 'worker',",
+  "  hasSelfFonts: (typeof self.fonts !== 'undefined'),",
+  "  hasFontFace: (typeof FontFace !== 'undefined'),",
+  "  hasFontFaceSet: (typeof FontFaceSet !== 'undefined'),",
+  "  hasDocument: (typeof self.document !== 'undefined'),",
+  "  hasFontFaceSetAdd: false,",
+  "  hasFontFaceSetSize: false,",
+  "  hasFontFaceSetAddFn: false,",
+  "  err: null",
+  "};",
+  "try {",
+  "  if (r.hasFontFaceSet) {",
+  "    r.hasFontFaceSetAddFn = (typeof FontFaceSet.prototype.add === 'function');",
+  "    r.hasFontFaceSetSize = (typeof FontFaceSet.prototype.size !== 'undefined');",
+  "  }",
+  "} catch(e) { r.err = String(e); }",
+  "try {",
+  "  if (r.hasFontFace) {",
+  "    var f = new FontFace('probe', 'url(data:font/ttf;base64,AAABAAEAAAAAAAEAAAAAAAEAAAEAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)');",
+  "    r.hasFontFaceAdd = (typeof document !== 'undefined' && document.fonts) ? 'doc' : (typeof self.fonts !== 'undefined' ? 'self' : 'none');",
+  "  }",
+  "} catch(e) { r.err = (r.err || '') + '|ctor:' + String(e); }",
+  "self.postMessage(r);"
+].join("\n");
+
+function runWorkerCheck(cb){
+  if (typeof Worker === "undefined") { bk("WORKER_CAP","undefined"); cb(); return; }
+  var blob, url, w, done = false;
+  function finish(tag, msg){
+    if (done) return; done = true;
+    bk(tag, msg);
+    try { if (w) w.terminate(); } catch(e){}
+    try { if (url) URL.revokeObjectURL(url); } catch(e){}
+    cb();
+  }
+  try {
+    blob = new Blob([workerSrc], {type:"text/javascript"});
+    url = URL.createObjectURL(blob);
+    w = new Worker(url);
+    w.onmessage = function(e){
+      finish("WORKER_CAP_RESULT", JSON.stringify(e.data));
+    };
+    w.onerror = function(e){
+      finish("WORKER_CAP_ERROR", "msg=" + (e.message||"?") + " file=" + (e.filename||"?") + " line=" + (e.lineno||"?"));
+    };
+    setTimeout(function(){ finish("WORKER_CAP_TIMEOUT","3s"); }, 3000);
+    w.postMessage("go");
+  } catch(err) {
+    finish("WORKER_CAP_THROW", String(err));
+  }
+}
+
+// فحص إضافي: هل document.fonts متاح في main thread؟
+(function(){
+  var r = {
+    scope: 'main',
+    hasDocument: (typeof document !== 'undefined'),
+    hasFonts: (document && document.fonts) ? true : false,
+    hasFontFace: (typeof FontFace !== 'undefined'),
+    hasFontFaceSet: (typeof FontFaceSet !== 'undefined'),
+    fontsSize: (document && document.fonts) ? document.fonts.size : -1
+  };
+  bk("MAIN_CAP", JSON.stringify(r));
+})();
+
+bk("BOOT", "v995d-check start run=" + RUN);
+runWorkerCheck(function(){
+  flush();
+});
+</script>
+</body></html>

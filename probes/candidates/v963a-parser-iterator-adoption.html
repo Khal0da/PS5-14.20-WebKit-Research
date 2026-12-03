@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V963A Parser/Iterator/Adoption reentrancy canary (A)</title>
+</head><body>
+<pre id="out">V963A - DOMParser/createContextualFragment/template adoption + NodeIterator/TreeWalker filter mutation reentrancy canary (exploratory, 2.42-era). Step-beaconed; *-PRE without result = crash.</pre>
+<div id="host"></div>
+<template id="tpl"><div><span id="ti">T</span><b>B</b></div></template>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out'), host=document.getElementById('host');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V963A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  bks('L','loaded; ua='+navigator.userAgent);
+
+  /* S1: DOMParser HTML/XML with active custom elements / adoption */
+  bks('S1-PRE','DOMParser parseFromString HTML+XML');
+  try{
+    var dp=new DOMParser();
+    var h=dp.parseFromString('<div><p>hi</p><svg><circle cx="1" cy="2" r="3"/></svg></div>','text/html');
+    var x=dp.parseFromString('<root xmlns="x"><a/><b/></root>','application/xml');
+    bks('S1-OK','html.body='+!!h.body+' xml.doc='+x.documentElement.localName+' pe='+!!x.querySelector('parsererror'));
+  }catch(e){ bks('S1-THROW',err(e)); }
+
+  /* S2: Range.createContextualFragment + mutation */
+  bks('S2-PRE','Range.createContextualFragment');
+  try{
+    host.innerHTML='<div id="c2">ctx</div>';
+    var c2=document.getElementById('c2');
+    var r=document.createRange(); r.selectNode(c2);
+    var frag=r.createContextualFragment('<span>one</span><b>two</b><script>void 0<\/script>');
+    c2.appendChild(frag);
+    bks('S2-OK','children='+c2.childNodes.length);
+  }catch(e){ bks('S2-THROW',err(e)); }
+
+  /* S3: template.content clone/adopt + importNode */
+  bks('S3-PRE','template.content cloneNode/importNode/adoptNode');
+  try{
+    var tpl=document.getElementById('tpl');
+    var c1=tpl.content.cloneNode(true);
+    var c2=tpl.content.cloneNode(true);
+    host.appendChild(c1);
+    var imp=document.importNode(tpl.content,true);
+    var ad=document.adoptNode(c2);
+    host.appendChild(imp); host.appendChild(ad);
+    bks('S3-OK','host children='+host.childNodes.length);
+  }catch(e){ bks('S3-THROW',err(e)); }
+
+  /* S4: NodeIterator with acceptNode filter that removes nodes */
+  bks('S4-PRE','NodeIterator acceptNode filter mutates DOM');
+  try{
+    host.innerHTML='<ul id="u4"><li>A</li><li>B</li><li>C</li><li>D</li></ul>';
+    var u4=document.getElementById('u4');
+    var count=0;
+    var it=document.createNodeIterator(u4, NodeFilter.SHOW_ELEMENT, { acceptNode: function(n){
+      count++;
+      if(n.tagName==='LI' && n.textContent==='B' && n.parentNode){ try{ n.parentNode.removeChild(n); }catch(e){} }
+      return NodeFilter.FILTER_ACCEPT;
+    }});
+    var n, names=[];
+    while((n=it.nextNode())){ names.push(n.tagName+(n.textContent||'')); if(names.length>20) break; }
+    bks('S4-OK','count='+count+' seen='+names.join(',').slice(0,120));
+  }catch(e){ bks('S4-THROW',err(e)); }
+
+  /* S5: TreeWalker filter mutates + currentNode manipulation */
+  bks('S5-PRE','TreeWalker filter mutates DOM');
+  try{
+    host.innerHTML='<div id="w5"><span>1</span><span>2</span><span>3</span></div>';
+    var w5=document.getElementById('w5');
+    var tw=document.createTreeWalker(w5, NodeFilter.SHOW_ELEMENT, { acceptNode: function(n){
+      if(n.tagName==='SPAN' && n.textContent==='2' && n.parentNode){ try{ n.parentNode.appendChild(document.createElement('em')); }catch(e){} }
+      return NodeFilter.FILTER_ACCEPT;
+    }});
+    var cur=w5, seen=0;
+    while(cur){ seen++; cur=tw.nextNode(); if(seen>30) break; }
+    bks('S5-OK','seen='+seen+' ems='+w5.getElementsByTagName('em').length);
+  }catch(e){ bks('S5-THROW',err(e)); }
+
+  /* S6: insertAdjacentHTML / outerHTML reentrancy patterns */
+  bks('S6-PRE','insertAdjacentHTML/outerHTML stress');
+  try{
+    host.innerHTML='<div id="o6"><p id="p6">x</p></div>';
+    var p6=document.getElementById('p6');
+    p6.insertAdjacentHTML('beforebegin','<span>A</span>');
+    p6.insertAdjacentHTML('afterend','<span>B</span>');
+    p6.insertAdjacentHTML('afterbegin','<i>1</i>');
+    p6.insertAdjacentHTML('beforeend','<i>2</i>');
+    var o6=document.getElementById('o6');
+    var before=o6.childNodes.length;
+    try{ o6.outerHTML='<div id="o6r">replaced</div>'; }catch(e){}
+    bks('S6-OK','before='+before+' replaced='+!!document.getElementById('o6r'));
+  }catch(e){ bks('S6-THROW',err(e)); }
+
+  bks('DONE','complete');
+})();
+</script></body></html>

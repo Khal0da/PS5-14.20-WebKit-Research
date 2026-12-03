@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V982A (De)CompressionStream edge/malformed input canary (A)</title>
+</head><body>
+<pre id="out">V982A (A, SA) - (De)CompressionStream parse/bounds edge canary (2b). Gates; if present, roundtrip liveness + malformed/truncated/random/empty/chunked inputs to DecompressionStream (deflate/deflate-raw/gzip). Goal: handled TypeError/clean result vs crash/oddity. Step-beaconed (*-PRE no result = crash). SAFE (no crafted exploit payloads).</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V982A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+  window.onerror=function(m,s,l){ bks('ERR','onerror:'+String(m)+'@'+l); };
+
+  var hasCS=!!self.CompressionStream, hasDS=!!self.DecompressionStream, hasRS=!!self.ReadableStream, hasResp=!!self.Response;
+  bks('S0-PRE','gates');
+  bks('S0-OK','CS='+hasCS+' DS='+hasDS+' RS='+hasRS+' Resp='+hasResp);
+
+  var fmts=['deflate','deflate-raw','gzip'];
+
+  function bytesOf(u8){ return u8; }
+  function str(s){ return new TextEncoder().encode(s); }
+  function readAll(stream){
+    var reader=stream.getReader(); var chunks=[]; var total=0;
+    function pump(){ return reader.read().then(function(r){
+      if(r.done) return {chunks:chunks,total:total};
+      var v=r.value; chunks.push(v); total+=(v&&v.byteLength||v.length||0); if(total>1<<20) return {chunks:chunks,total:total,cap:true};
+      return pump();
+    }); }
+    return pump();
+  }
+  function decompressBytes(fmt, u8){
+    var rs=new Blob([u8]).stream().pipeThrough(new DecompressionStream(fmt));
+    return readAll(rs);
+  }
+  function compressBytes(fmt, u8){
+    var rs=new Blob([u8]).stream().pipeThrough(new CompressionStream(fmt));
+    return readAll(rs).then(function(o){
+      var out=new Uint8Array(o.total); var off=0;
+      for(var i=0;i<o.chunks.length;i++){ out.set(o.chunks[i],off); off+=o.chunks[i].length; }
+      return out;
+    });
+  }
+
+  var n=0;
+  function next(){ n++; try{ step(n); }catch(e){ bks('STEP-ERR','n='+n+' '+err(e)); done('step-err'); } }
+  function step(k){
+    if(k===1) return s1();
+    if(k===2) return s2();
+    if(k===3) return s3();
+    done('complete');
+  }
+
+  /* S1: format support probe + roundtrip */
+  function s1(){
+    bks('S1-PRE','format support + roundtrip');
+    if(!hasCS || !hasDS){ bks('S1-SKIP','missing CS/DS'); next(); return; }
+    var i=0;
+    function runFmt(){
+      if(i>=fmts.length){ bks('S1-OK','done'); next(); return; }
+      var fmt=fmts[i++]; bks('S1-FMT',fmt);
+      var okC=true, okD=true;
+      try{ new CompressionStream(fmt); }catch(e){ okC=false; bks('S1-CS-THROW',fmt+' '+err(e)); }
+      try{ new DecompressionStream(fmt); }catch(e){ okD=false; bks('S1-DS-THROW',fmt+' '+err(e)); }
+      if(!okC || !okD){ runFmt(); return; }
+      compressBytes(fmt, str('hello-v982a')).then(function(comp){
+        bks('S1-COMP',fmt+' clen='+comp.length);
+        return decompressBytes(fmt, comp);
+      }).then(function(o){
+        var txt=''; try{ txt=new TextDecoder().decode(o.chunks[0]||new Uint8Array(0)); }catch(e){}
+        bks('S1-RT',fmt+' total='+o.total+' txt='+txt.slice(0,20));
+        runFmt();
+      }).catch(function(e){ bks('S1-ERR',fmt+' '+err(e)); runFmt(); });
+    }
+    runFmt();
+  }
+
+  /* S2: malformed/truncated/random/empty inputs */
+  function s2(){
+    bks('S2-PRE','malformed/truncated/random/empty');
+    if(!hasDS){ bks('S2-SKIP','no DS'); next(); return; }
+    // detect supported formats quickly
+    var sup=[]; for(var j=0;j<fmts.length;j++){ try{ new DecompressionStream(fmts[j]); sup.push(fmts[j]); }catch(e){} }
+    if(!sup.length){ bks('S2-SKIP','no supported formats'); next(); return; }
+    var cases=[];
+    function mkRand(n){ var u=new Uint8Array(n); for(var k=0;k<n;k++) u[k]=(Math.random()*256)|0; return u; }
+    for(var si=0;si<sup.length;si++){
+      var f=sup[si];
+      cases.push([f,'empty', new Uint8Array(0)]);
+      cases.push([f,'rand16', mkRand(16)]);
+      cases.push([f,'rand256', mkRand(256)]);
+      cases.push([f,'ff*32', (function(){var u=new Uint8Array(32); for(var k=0;k<32;k++) u[k]=0xff; return u;})()]);
+      cases.push([f,'hdr-like', new Uint8Array([0x78,0x9c,0x00,0x00,0x00,0xff,0xff])]);
+    }
+    // truncated valid (use deflate if supported)
+    var tf=sup.indexOf('deflate')>=0?'deflate':sup[0];
+    bks('S2-PREP','trunc from '+tf+' cases='+cases.length);
+    compressBytes(tf, str('truncate-me-v982a-payload')).then(function(comp){
+      var half=comp.subarray(0, Math.max(1,(comp.length/2)|0));
+      var one=comp.subarray(0,1);
+      cases.push([tf,'trunc-half', half]);
+      cases.push([tf,'trunc-1', one]);
+      runCases();
+    }).catch(function(e){ bks('S2-PREP-ERR',err(e)); runCases(); });
+
+    var ci=0;
+    function runCases(){
+      if(ci>=cases.length){ bks('S2-OK','cases='+cases.length); next(); return; }
+      var c=cases[ci++], fmt=c[0], name=c[1], data=c[2];
+      bks('S2-CASE',fmt+'|'+name+'|len='+(data.length||0));
+      decompressBytes(fmt, data).then(function(o){
+        bks('S2-RES',fmt+'|'+name+' total='+o.total+(o.cap?' cap':''));
+        runCases();
+      }).catch(function(e){ bks('S2-THROW',fmt+'|'+name+' '+err(e)); runCases(); });
+    }
+  }
+
+  /* S3: chunked feed of valid+bad boundary */
+  function s3(){
+    bks('S3-PRE','chunked feed');
+    if(!hasCS||!hasDS||!hasRS){ bks('S3-SKIP','missing'); next(); return; }
+    var tf='deflate'; try{ new CompressionStream(tf); new DecompressionStream(tf);}catch(e){ tf='gzip'; try{new CompressionStream(tf); new DecompressionStream(tf);}catch(e2){ bks('S3-SKIP','no fmt'); next(); return; } }
+    compressBytes(tf, str('chunked-v982a')).then(function(comp){
+      bks('S3-CASE','split-valid '+tf);
+      var mid=Math.max(1,(comp.length/2)|0);
+      var a=comp.subarray(0,mid), b=comp.subarray(mid);
+      var rs=new ReadableStream({start:function(c){ c.enqueue(a); c.enqueue(b); c.close(); }});
+      return readAll(rs.pipeThrough(new DecompressionStream(tf)));
+    }).then(function(o){ bks('S3-RES','split total='+o.total); next(); })
+      .catch(function(e){ bks('S3-THROW',err(e)); next(); });
+  }
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V982A-DONE')<0) done('timeout-safety'); }catch(e){} }, 15000);
+  next();
+})();
+</script></body></html>

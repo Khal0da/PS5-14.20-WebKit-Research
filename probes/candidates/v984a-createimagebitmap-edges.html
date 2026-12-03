@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>V984A createImageBitmap gates/resize-crop/lifecycle+transfer edges (A, 2b)</title>
+</head><body>
+<pre id="out">V984A (A, SA) - createImageBitmap/ImageBitmap edge canary (2b). Gates; exercises canvas/ImageData/blob(malformed-bytes) sources, resize/crop/options edge values, ImageBitmap.close() lifecycle, and structuredClone transfer (if supported). Goal: handled reject/throw vs crash. Step-beaconed (*-PRE no result = crash). SAFE.</pre>
+<script>
+(function(){
+  'use strict';
+  var out=document.getElementById('out');
+  function say(s){ try{ out.textContent+='\n'+s; }catch(e){} }
+  var run="r"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+  function bks(stage,body){ var msg=String(body==null?'':body).slice(0,900);
+    try{ var x=new XMLHttpRequest(); x.open('POST','/beacon/V984A-'+stage+'/'+run,false);
+      x.setRequestHeader('Content-Type','text/plain;charset=utf-8'); x.send(msg);}catch(e){}
+    say(stage+': '+msg);
+  }
+  function err(e){ return (e&&e.name)?(e.name+'|'+String(e.message||'').slice(0,160)):String(e); }
+  function done(r){ bks('DONE', r||'complete'); }
+  window.onerror=function(m,s,l){ bks('ERR','onerror:'+String(m)+'@'+l); };
+
+  var hasCIB=!!self.createImageBitmap, hasIB=!!self.ImageBitmap, hasSC=(typeof structuredClone==='function');
+  var hasBlob=!!self.Blob, hasID=!!self.ImageData;
+  bks('S0-PRE','gates');
+  bks('S0-OK','createImageBitmap='+hasCIB+' ImageBitmap='+hasIB+' SC='+hasSC+' Blob='+hasBlob+' ImageData='+hasID);
+
+  function mkCanvas(w,h){
+    var c=document.createElement('canvas'); c.width=w; c.height=h;
+    var ctx=c.getContext('2d'); if(ctx){ ctx.fillStyle='#3a5'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#c33'; ctx.fillRect(1,1,Math.max(1,w-2),Math.max(1,h-2)); }
+    return c;
+  }
+
+  function aw(p, ms){ var to=new Promise(function(res){ setTimeout(function(){res({t:'timeout'});}, ms||3000); });
+    return Promise.race([Promise.resolve().then(function(){return p;}).then(function(v){return {t:'ok',v:v};}, function(e){return {t:'reject',e:e};}), to]); }
+
+  var steps=[], si=0;
+  function next(){ si++; if(si>=steps.length){ bks('SUMMARY','done steps='+steps.length); done('complete'); return; }
+    try{ var rv=steps[si](); if(rv && rv.then) rv.then(next,function(e){ bks('STEP-ERR',err(e)); next(); }); else next(); }catch(e){ bks('STEP-ERR','s'+si+' '+err(e)); next(); } }
+  function add(fn){ steps.push(fn); }
+
+  add(function(){
+    bks('S1-PRE','basic canvas source');
+    if(!hasCIB){ bks('S1-SKIP','no createImageBitmap'); return; }
+    var c=mkCanvas(16,16);
+    return aw(createImageBitmap(c)).then(function(r){
+      if(r.t==='ok'){ var ib=r.v; bks('S1-OK','w='+ib.width+' h='+ib.height+' closed='+ib.close?'hasClose':'no');
+        try{ if(ib.close){ ib.close(); bks('S1-CLOSE','closed w='+ib.width+' h='+ib.height); } }catch(e){ bks('S1-CLOSE-ERR',err(e)); }
+      } else bks('S1-RES', r.t+(r.e?(' '+err(r.e)):''));
+    });
+  });
+
+  add(function(){
+    bks('S2-PRE','resize/crop/options edges');
+    if(!hasCIB){ bks('S2-SKIP','no'); return; }
+    var c=mkCanvas(32,32);
+    var cases=[
+      ['resize1x1', c, {resizeWidth:1,resizeHeight:1}],
+      ['resize64', c, {resizeWidth:64,resizeHeight:64}],
+      ['resizeWonly', c, {resizeWidth:8}],
+      ['resizeQual', c, {resizeWidth:8,resizeHeight:8,resizeQuality:'pixelated'}],
+      ['premulNone', c, {premultiplyAlpha:'none'}],
+      ['premulDef', c, {premultiplyAlpha:'default'}],
+      ['colorKeep', c, {colorSpaceConversion:'none'}],
+      ['crop4', c, 2,2,4,4],
+      ['cropFull', c, 0,0,32,32]
+    ];
+    var i=0; function run(){
+      if(i>=cases.length){ bks('S2-OK','done'); return; }
+      var cs=cases[i++], name=cs[0];
+      bks('S2-CASE',name);
+      var pr;
+      try{
+        if(cs.length===3) pr=createImageBitmap(cs[1], cs[2]);
+        else pr=createImageBitmap(cs[1], cs[2], cs[3], cs[4], cs[5]);
+      }catch(e){ bks('S2-THROW',name+' '+err(e)); return run(); }
+      return aw(pr).then(function(r){
+        if(r.t==='ok'){ bks('S2-RES',name+' ok '+r.v.width+'x'+r.v.height); try{r.v.close();}catch(e){} }
+        else bks('S2-RES',name+' '+r.t+(r.e?(' '+err(r.e)):''));
+        return run();
+      });
+    }
+    return run();
+  });
+
+  add(function(){
+    bks('S3-PRE','invalid crop/resize (expect throw/reject)');
+    if(!hasCIB){ bks('S3-SKIP','no'); return; }
+    var c=mkCanvas(16,16);
+    var bad=[
+      ['crop0w', function(){ return createImageBitmap(c,0,0,0,8); }],
+      ['crop0h', function(){ return createImageBitmap(c,0,0,8,0); }],
+      ['cropNeg', function(){ return createImageBitmap(c,-1,0,8,8); }],
+      ['resize0', function(){ return createImageBitmap(c,{resizeWidth:0,resizeHeight:8}); }]
+    ];
+    var i=0; function run(){
+      if(i>=bad.length){ bks('S3-OK','done'); return; }
+      var b=bad[i++]; bks('S3-CASE',b[0]);
+      var pr; try{ pr=b[1](); }catch(e){ bks('S3-THROW',b[0]+' '+err(e)); return run(); }
+      return aw(pr,1500).then(function(r){ bks('S3-RES',b[0]+' '+r.t+(r.e?(' '+err(r.e)):'')); return run(); });
+    }
+    return run();
+  });
+
+  add(function(){
+    bks('S4-PRE','ImageData source');
+    if(!hasCIB || !hasID){ bks('S4-SKIP','missing'); return; }
+    var pr; try{ var id=new ImageData(8,8); pr=createImageBitmap(id); }catch(e){ bks('S4-THROW',err(e)); return; }
+    return aw(pr).then(function(r){
+      if(r.t==='ok'){ bks('S4-OK','w='+r.v.width+' h='+r.v.height); try{r.v.close();}catch(e){} }
+      else bks('S4-RES',r.t+(r.e?(' '+err(r.e)):''));
+    });
+  });
+
+  add(function(){
+    bks('S5-PRE','Blob malformed-bytes source (2b)');
+    if(!hasCIB || !hasBlob){ bks('S5-SKIP','missing'); return; }
+    var blobs=[
+      ['empty', new Blob([],{type:'image/png'})],
+      ['rand', new Blob([new Uint8Array(64).map(function(){return (Math.random()*256)|0;})],{type:'image/png'})],
+      ['ff', new Blob([new Uint8Array(32).fill(0xff)],{type:'image/jpeg'})],
+      ['textAsPng', new Blob(['not an image'],{type:'image/png'})]
+    ];
+    var i=0; function run(){
+      if(i>=blobs.length){ bks('S5-OK','done'); return; }
+      var b=blobs[i++]; bks('S5-CASE',b[0]);
+      var pr; try{ pr=createImageBitmap(b[1]); }catch(e){ bks('S5-THROW',b[0]+' '+err(e)); return run(); }
+      return aw(pr,4000).then(function(r){ bks('S5-RES',b[0]+' '+r.t+(r.e?(' '+err(r.e)):(r.v?(' '+r.v.width+'x'+r.v.height):''))); try{if(r.v&&r.v.close)r.v.close();}catch(e){} return run(); });
+    }
+    return run();
+  });
+
+  add(function(){
+    bks('S6-PRE','structuredClone transfer ImageBitmap');
+    if(!hasCIB || !hasSC){ bks('S6-SKIP','missing'); return; }
+    var c=mkCanvas(8,8);
+    return aw(createImageBitmap(c)).then(function(r){
+      if(r.t!=='ok'){ bks('S6-SKIP','no ib '+r.t); return; }
+      var ib=r.v; bks('S6-IB','w='+ib.width);
+      try{
+        var c2=structuredClone(ib,{transfer:[ib]});
+        bks('S6-CLONE','c2='+ (c2&&c2.width)+'x'+(c2&&c2.height)+' origW='+ib.width+' origH='+ib.height);
+        try{c2.close();}catch(e){}
+      }catch(e){ bks('S6-THROW',err(e)); }
+    });
+  });
+
+  setTimeout(function(){ try{ if(out.textContent.indexOf('V984A-DONE')<0) done('timeout-safety'); }catch(e){} }, 60000);
+  next();
+})();
+</script></body></html>
